@@ -38,6 +38,8 @@ const insightHint: Record<string, string> = {
   idiom: "试试更地道的表达",
 }
 
+const MAX_RECENT = 5
+
 const insightArrowStyle = {
   width: 22,
   height: 22,
@@ -94,12 +96,15 @@ export default function Dashboard() {
   const now = new Date()
   const yesterday = new Date(now)
   yesterday.setDate(now.getDate() - 1)
+  const recentSessions = [...sessions]
+    .sort((a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime())
+    .slice(0, MAX_RECENT)
   const sessionGroups: { label: string; items: Session[] }[] = [
     { label: "今天", items: [] },
     { label: "昨天", items: [] },
     { label: "更早", items: [] },
   ]
-  for (const s of sessions) {
+  for (const s of recentSessions) {
     const d = new Date(s.startedAt)
     if (dayKey(d) === dayKey(now)) sessionGroups[0].items.push(s)
     else if (dayKey(d) === dayKey(yesterday)) sessionGroups[1].items.push(s)
@@ -229,22 +234,25 @@ export default function Dashboard() {
         </div>
       </section>
 
-      <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 24, alignItems: "start" }}>
-        <section id="recent-practice" style={{ scrollMarginTop: 88 }}>
-          <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 12 }}>
-            <h3 style={{ margin: 0, fontSize: 16 }}>练习动态</h3>
-            <span className="muted">共 {sessions.length} 条记录</span>
+      <div className="dash-grid">
+        <section id="recent-practice" className="card dash-card dash-activity" style={{ scrollMarginTop: 88 }}>
+          <div className="dash-card-head">
+            <h3>练习动态</h3>
+            <span className="muted">
+              {sessions.length > MAX_RECENT
+                ? `最近 ${MAX_RECENT} 条 · 共 ${sessions.length} 条`
+                : `共 ${sessions.length} 条记录`}
+            </span>
           </div>
           {sessions.length === 0 && (
-            <p className="muted">
+            <p className="muted" style={{ margin: 0 }}>
               还没有练习记录，去 <Link href="/scenarios">选一个场景</Link> 开始吧。
             </p>
           )}
           {visibleGroups.map(g => (
-            <div key={g.label} style={{ marginBottom: 16 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 4 }}>
+            <div key={g.label} className="dash-activity-group">
+              <div className="dash-day-label">
                 <span className="muted" style={{ fontSize: 12, fontWeight: 600 }}>{g.label}</span>
-                <span style={{ flex: 1, height: 1, background: "var(--separator-soft)" }} />
               </div>
               <div className="ios-grouped-list">
                 {g.items.map(s => {
@@ -297,9 +305,12 @@ export default function Dashboard() {
           ))}
         </section>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          <section className="card" style={{ marginBottom: 0 }}>
-            <h3 style={{ margin: "0 0 6px", fontSize: 16 }}>待复习生词</h3>
+        <div className="dash-side">
+          <section className="card dash-card">
+            <div className="dash-card-head">
+              <h3>待复习生词</h3>
+              <Link href="/vocab" className="dash-card-link">全部</Link>
+            </div>
             {reviewWords.length === 0 && <p className="muted" style={{ margin: 0 }}>暂无待复习生词。</p>}
             {reviewWords.map((w, i) => (
               <div
@@ -333,57 +344,21 @@ export default function Dashboard() {
             ))}
           </section>
 
-          <section>
-            <h3 style={{ margin: "0 0 8px", fontSize: 16 }}>场景</h3>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <section className="card dash-card">
+            <div className="dash-card-head">
+              <h3>场景</h3>
+              <Link href="/scenarios" className="dash-card-link">全部场景</Link>
+            </div>
+            <div className="dash-scenario-grid">
               {quickScenarios.map(sc => {
                 const tile = scenarioTiles[sc.id] ?? { Icon: ChatCircleDots, color: "#8E8E93" }
                 const Icon = tile.Icon
                 return (
-                  <button
-                    key={sc.id}
-                    type="button"
-                    className="card"
-                    style={{
-                      marginBottom: 0,
-                      padding: 12,
-                      border: "none",
-                      cursor: "pointer",
-                      textAlign: "left",
-                      fontFamily: "var(--font)",
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 10,
-                      width: "100%",
-                    }}
-                    onClick={() => startPractice(sc.id)}
-                  >
-                    <span
-                      style={{
-                        width: 40,
-                        height: 40,
-                        borderRadius: 12,
-                        display: "grid",
-                        placeItems: "center",
-                        background: `${tile.color}1F`,
-                        color: tile.color,
-                        flexShrink: 0,
-                      }}
-                    >
+                  <button key={sc.id} type="button" className="dash-tile" onClick={() => startPractice(sc.id)}>
+                    <span className="dash-tile-icon" style={{ background: `${tile.color}1F`, color: tile.color }}>
                       <Icon size={20} weight="fill" aria-hidden="true" />
                     </span>
-                    <span
-                      style={{
-                        fontSize: 13,
-                        fontWeight: 600,
-                        color: "var(--label)",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {sc.title}
-                    </span>
+                    <span className="dash-tile-title">{sc.title}</span>
                   </button>
                 )
               })}

@@ -798,12 +798,12 @@ label.field {
 
 .window-traffic-lights {
   display: flex;
-  gap: 8px;
+  margin-left: -4px;
 }
 
 .traffic-dot {
-  width: 44px;
-  height: 44px;
+  width: 24px;
+  height: 32px;
   display: grid;
   place-items: center;
   background: transparent;
@@ -945,6 +945,110 @@ label.field {
 @media (max-width: 900px) {
   .practice-grid { grid-template-columns: 1fr; }
   .practice-left-col { position: static; }
+}
+
+/* ── Dashboard ──────────────────────────────────────────────────────────── */
+
+.dash-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--s4);
+  align-items: start;
+}
+
+.dash-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  min-width: 0;
+}
+
+.dash-card { margin-bottom: 0; }
+
+.dash-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s2);
+  margin-bottom: var(--s3);
+}
+
+.dash-card-head h3 { margin: 0; font-size: 16px; }
+
+.dash-card-link {
+  flex-shrink: 0;
+  font-size: 13px;
+  color: var(--label-2);
+  text-decoration: none;
+  transition: color 120ms ease;
+}
+
+.dash-card-link:hover { color: var(--tint); }
+
+.dash-activity-group + .dash-activity-group { margin-top: var(--s3); }
+
+.dash-day-label {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  margin: 0 0 var(--s1);
+}
+
+.dash-day-label::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--separator-soft);
+}
+
+.dash-activity .ios-grouped-row { padding-left: 0; padding-right: 0; }
+.dash-activity .ios-grouped-row::after { left: 0; }
+
+.dash-scenario-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s3);
+}
+
+.dash-tile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: var(--s3);
+  border: none;
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+  cursor: pointer;
+  text-align: left;
+  font-family: var(--font);
+  transition: background 120ms ease, transform 100ms ease;
+}
+
+.dash-tile:hover { background: var(--fill-1); }
+.dash-tile:active { transform: scale(0.98); }
+
+.dash-tile-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-md);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.dash-tile-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--label);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  .dash-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* ── Sidebar shell (Workbench v3) ────────────────────────────────────────── */
