@@ -3,27 +3,11 @@
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
-import {
-  Briefcase,
-  CalendarBlank,
-  CaretLeft,
-  CaretRight,
-  ChatCircleDots,
-  Coffee,
-  Lightbulb,
-  Presentation,
-  SpeakerHigh,
-  Users,
-} from "@phosphor-icons/react"
+import { CalendarBlank, CaretLeft, CaretRight, Lightbulb, SpeakerHigh } from "@phosphor-icons/react"
+import { ScenarioTile } from "@/components/ScenarioIcon"
 import { relativeTime } from "@/lib/format"
 import { Scenario, Session, VocabStatus, VocabWord } from "@/lib/domain/types"
-
-const scenarioTiles: Record<string, { Icon: typeof ChatCircleDots; color: string }> = {
-  "builtin-interview": { Icon: Briefcase, color: "#5B5BD6" },
-  "builtin-standup": { Icon: Presentation, color: "#FFB300" },
-  "builtin-oneonone": { Icon: Users, color: "#34C759" },
-  "builtin-smalltalk": { Icon: Coffee, color: "#FF7847" },
-}
+import { ScenarioIconKey, scenarioIconKey } from "@/lib/scenario-icons"
 
 const statusLabel: Record<VocabStatus, string> = {
   new: "新词",
@@ -257,8 +241,7 @@ export default function Dashboard() {
               <div className="ios-grouped-list">
                 {g.items.map(s => {
                   const sc = scenarios.find(x => x.id === s.scenarioId)
-                  const tile = scenarioTiles[s.scenarioId] ?? { Icon: ChatCircleDots, color: "#8E8E93" }
-                  const Icon = tile.Icon
+                  const iconKey: ScenarioIconKey = sc ? scenarioIconKey(sc) : "chats"
                   return (
                     <Link
                       key={s.id}
@@ -267,20 +250,7 @@ export default function Dashboard() {
                       style={{ textDecoration: "none", color: "inherit" }}
                     >
                       <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0, flex: 1 }}>
-                        <span
-                          style={{
-                            width: 36,
-                            height: 36,
-                            borderRadius: 10,
-                            display: "grid",
-                            placeItems: "center",
-                            color: "#ffffff",
-                            background: tile.color,
-                            flexShrink: 0,
-                          }}
-                        >
-                          <Icon size={16} weight="fill" aria-hidden="true" />
-                        </span>
+                        <ScenarioTile iconKey={iconKey} size={36} solid />
                         <span style={{ fontSize: 14, lineHeight: 1.5, minWidth: 0 }}>
                           {s.report ? (
                             <>
@@ -350,18 +320,12 @@ export default function Dashboard() {
               <Link href="/scenarios" className="dash-card-link">全部场景</Link>
             </div>
             <div className="dash-scenario-grid">
-              {quickScenarios.map(sc => {
-                const tile = scenarioTiles[sc.id] ?? { Icon: ChatCircleDots, color: "#8E8E93" }
-                const Icon = tile.Icon
-                return (
-                  <button key={sc.id} type="button" className="dash-tile" onClick={() => startPractice(sc.id)}>
-                    <span className="dash-tile-icon" style={{ background: `${tile.color}1F`, color: tile.color }}>
-                      <Icon size={20} weight="fill" aria-hidden="true" />
-                    </span>
-                    <span className="dash-tile-title">{sc.title}</span>
-                  </button>
-                )
-              })}
+              {quickScenarios.map(sc => (
+                <button key={sc.id} type="button" className="dash-tile" onClick={() => startPractice(sc.id)}>
+                  <ScenarioTile iconKey={scenarioIconKey(sc)} />
+                  <span className="dash-tile-title">{sc.title}</span>
+                </button>
+              ))}
             </div>
           </section>
         </div>

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { Scenario } from "@/lib/domain/types"
+import { isScenarioIconKey, SCENARIO_ICON_KEYS, scenarioIconKeyForText } from "@/lib/scenario-icons"
 import { ChatProvider, getChat } from "@/lib/providers/types"
 import { read, update } from "@/lib/store/json-store"
 
@@ -72,40 +73,65 @@ export async function createScenario(input: {
   personaZh?: string
   goals: string[]
   difficulty: Scenario["difficulty"]
+  icon?: string
 }): Promise<Scenario> {
-  const scenario: Scenario = { id: randomUUID(), ...input, builtin: false }
+  const icon = isScenarioIconKey(input.icon) ? input.icon : scenarioIconKeyForText(input.title + input.persona)
+  const scenario: Scenario = { id: randomUUID(), ...input, icon, builtin: false }
   await update<Scenario>("scenarios", d => [...d, scenario])
   return scenario
+}
+
+export async function deleteScenario(id: string): Promise<void> {
+  const target = (await listScenarios()).find(s => s.id === id)
+  if (!target) throw new Error("场景不存在")
+  if (target.builtin) throw new Error("内置场景不可删除")
+  await update<Scenario>("scenarios", d => d.filter(s => s.id !== id))
+}
+
+export async function updateScenarioIcon(id: string, icon: string): Promise<Scenario> {
+  if (!isScenarioIconKey(icon)) throw new Error("未知图标")
+  const target = (await listScenarios()).find(s => s.id === id)
+  if (!target) throw new Error("场景不存在")
+  if (target.builtin) throw new Error("内置场景不可修改")
+  const updated = { ...target, icon }
+  await update<Scenario>("scenarios", d => d.map(s => (s.id === id ? updated : s)))
+  return updated
 }
 
 export async function draftScenario(description: string, chat?: ChatProvider): Promise<Scenario> {
   const provider = chat ?? (await getChat())
   const system =
     "You are a scenario designer for workplace English practice. Output ONLY a JSON object: " +
-    '{"title":string(中文),"persona":string(English role-play setting),"personaZh":string(同一角色的中文描述),"goals":string[](3 English goals),"difficulty":"easy"|"medium"|"hard"}'
+    '{"title":string(中文),"persona":string(English role-play setting),"personaZh":string(同一角色的中文描述),"goals":string[](3 English goals),' +
+    `"difficulty":"easy"|"medium"|"hard","icon":string(one of: ${SCENARIO_ICON_KEYS.join(",")}, pick the one best matching the scenario)}`
   const raw = await provider.chat(system, [{ role: "user", content: description }])
   let draft: Scenario
   try {
     const j = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, ""))
     const persona = String(j.persona ?? "You are a friendly colleague.")
+    const title = String(j.title ?? description)
     draft = {
       id: "",
-      title: String(j.title ?? description),
+      title,
       persona,
       personaZh: String(j.personaZh ?? "你是一位友好的同事。"),
       goals: Array.isArray(j.goals) && j.goals.length ? j.goals.map(String) : ["Keep the conversation going"],
       difficulty: j.difficulty === "easy" || j.difficulty === "hard" ? j.difficulty : "medium",
       builtin: false,
+      icon: isScenarioIconKey(j.icon) ? j.icon : scenarioIconKeyForText(title + persona),
     }
   } catch {
+    const title = `自定义：${description.slice(0, 12)}`
+    const persona = `Role-play a workplace scenario: ${description}`
     draft = {
       id: "",
-      title: `自定义：${description.slice(0, 12)}`,
-      persona: `Role-play a workplace scenario: ${description}`,
+      title,
+      persona,
       personaZh: `情景演练：${description}`,
       goals: ["Open the conversation", "Discuss the main topic", "Wrap up politely"],
       difficulty: "medium",
       builtin: false,
+      icon: scenarioIconKeyForText(title + persona),
     }
   }
   return draft

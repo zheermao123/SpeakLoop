@@ -7,6 +7,7 @@ export interface Scenario {
   difficulty: "easy" | "medium" | "hard"
   builtin: boolean
   voice?: string
+  icon?: string
 }
 
 export interface Turn {

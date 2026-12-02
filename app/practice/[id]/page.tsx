@@ -1,6 +1,7 @@
 "use client"
 
 import { Target, Translate } from "@phosphor-icons/react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useEffect, useRef, useState } from "react"
 import DictPopover from "@/components/DictPopover"
@@ -21,6 +22,7 @@ export default function PracticePage({ params }: { params: Promise<{ id: string 
   const router = useRouter()
   const [session, setSession] = useState<Session | null>(null)
   const [scenario, setScenario] = useState<Scenario | null>(null)
+  const [missing, setMissing] = useState(false)
   const [bubbles, setBubbles] = useState<Bubble[]>([])
   const [goalProgress, setGoalProgress] = useState<number[]>([])
   const [busy, setBusy] = useState(false)
@@ -133,7 +135,9 @@ export default function PracticePage({ params }: { params: Promise<{ id: string 
       setSession(s)
       setGoalProgress(s.goalProgress ?? [])
       const all: Scenario[] = await fetch("/api/scenarios").then(r => r.json())
-      setScenario(all.find(x => x.id === s.scenarioId) ?? null)
+      const found = all.find(x => x.id === s.scenarioId) ?? null
+      setScenario(found)
+      if (!found) setMissing(true)
       setBubbles(s.turns.map(t => [{ role: "user" as const, text: t.userText }, { role: "ai" as const, text: t.aiText }]).flat())
     })()
   }, [params])
@@ -312,6 +316,14 @@ export default function PracticePage({ params }: { params: Promise<{ id: string 
     }
   }
 
+  if (missing) {
+    return (
+      <div className="card">
+        <p style={{ margin: 0 }}>这个场景已被删除，无法继续本次练习。</p>
+        <Link href="/scenarios" className="btn btn-secondary" style={{ marginTop: 12, display: "inline-flex" }}>选择其他场景</Link>
+      </div>
+    )
+  }
   if (!session || !scenario) return <p className="muted">加载中…</p>
   return (
     <div className="page-container">

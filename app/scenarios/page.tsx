@@ -1,21 +1,17 @@
 "use client"
 
-import { Briefcase, ChatCircleDots, Coffee, Presentation, Users } from "@phosphor-icons/react"
+import { Trash } from "@phosphor-icons/react"
 import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
+import { ScenarioIconPicker, ScenarioTile } from "@/components/ScenarioIcon"
 import { Scenario } from "@/lib/domain/types"
-
-const scenarioTiles: Record<string, { Icon: typeof ChatCircleDots; color: string }> = {
-  "builtin-interview": { Icon: Briefcase, color: "#5B5BD6" },
-  "builtin-standup": { Icon: Presentation, color: "#FFB300" },
-  "builtin-oneonone": { Icon: Users, color: "#34C759" },
-  "builtin-smalltalk": { Icon: Coffee, color: "#FF7847" },
-}
+import { ScenarioIconKey, scenarioIconKey } from "@/lib/scenario-icons"
 
 const fieldStyle = { backgroundColor: "#ffffff", border: "1px solid rgba(0, 0, 0, 0.08)", borderRadius: 12 }
 
-const emptyDraft: Scenario = {
-  id: "", title: "", persona: "", personaZh: "", goals: [], difficulty: "medium", builtin: false,
+async function errorOf(r: Response, fallback: string) {
+  const j = (await r.json().catch(() => ({}))) as { error?: string }
+  return j.error ?? `${fallback} (${r.status})`
 }
 
 export default function ScenariosPage() {
@@ -26,6 +22,7 @@ export default function ScenariosPage() {
   const [goalsText, setGoalsText] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
+  const [picking, setPicking] = useState<string | null>(null)
 
   const load = () => fetch("/api/scenarios").then(r => r.json()).then(setList).catch(() => {})
   useEffect(() => { load() }, [])
@@ -75,9 +72,10 @@ export default function ScenariosPage() {
           personaZh: draft.personaZh?.trim() || undefined,
           goals: goalsText.split("\n").map(s => s.trim()).filter(Boolean),
           difficulty: draft.difficulty,
+          icon: draft.icon,
         }),
       })
-      if (!r.ok) throw new Error(`保存失败 (${r.status})`)
+      if (!r.ok) throw new Error(await errorOf(r, "保存失败"))
       const saved = await r.json()
       if (!saved?.id) throw new Error("保存失败：无效响应")
       setDraft(null)
@@ -91,28 +89,81 @@ export default function ScenariosPage() {
     }
   }
 
+  async function removeScenario(s: Scenario) {
+    if (!window.confirm(`删除场景「${s.title}」？\n已有练习记录会保留，但该场景未完成的练习无法继续。`)) return
+    setBusy(true); setError("")
+    try {
+      const r = await fetch(`/api/scenarios/${s.id}`, { method: "DELETE" })
+      if (!r.ok) throw new Error(await errorOf(r, "删除失败"))
+      setPicking(null)
+      await load()
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function changeIcon(s: Scenario, icon: ScenarioIconKey) {
+    setError("")
+    try {
+      const r = await fetch(`/api/scenarios/${s.id}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ icon }),
+      })
+      if (!r.ok) throw new Error(await errorOf(r, "图标保存失败"))
+      setPicking(null)
+      await load()
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+
   return (
     <div>
       <h1 style={{ margin: "0 0 20px", fontSize: 28, fontWeight: 700, letterSpacing: "-0.02em" }}>选择场景</h1>
       {error && <div className="card"><span className="muted">{error}</span></div>}
       {list.map(s => {
-        const tile = scenarioTiles[s.id] ?? { Icon: ChatCircleDots, color: "#8E8E93" }
-        const Icon = tile.Icon
+        const iconKey = scenarioIconKey(s)
+        const open = picking === s.id
         return (
-          <div key={s.id} className="card" style={{ display: "flex", alignItems: "center", gap: 16, padding: "18px 20px" }}>
-            <span
-              aria-hidden="true"
-              style={{ width: 40, height: 40, borderRadius: 12, display: "grid", placeItems: "center", background: `${tile.color}1F`, color: tile.color, flexShrink: 0 }}
-            >
-              <Icon size={20} weight="fill" />
-            </span>
+          <div key={s.id} className="card scen-card">
+            {s.builtin ? (
+              <ScenarioTile iconKey={iconKey} />
+            ) : (
+              <button
+                type="button"
+                className="scen-icon-btn"
+                aria-label="更换图标"
+                title="更换图标"
+                aria-expanded={open}
+                onClick={() => setPicking(open ? null : s.id)}
+              >
+                <ScenarioTile iconKey={iconKey} />
+              </button>
+            )}
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontWeight: 700, fontSize: 16 }}>{s.title}</div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <span style={{ fontWeight: 700, fontSize: 16 }}>{s.title}</span>
+                <span className="chip" style={{ flexShrink: 0 }}>{s.builtin ? "内置" : "自定义"}</span>
+              </div>
               <div className="muted" style={{ marginTop: 3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {s.personaZh || s.persona}
               </div>
             </div>
             <span className="chip" style={{ flexShrink: 0 }}>{s.difficulty}</span>
+            {!s.builtin && (
+              <button
+                type="button"
+                className="icon-btn danger"
+                aria-label={`删除场景：${s.title}`}
+                title="删除场景"
+                disabled={busy}
+                onClick={() => removeScenario(s)}
+              >
+                <Trash size={18} aria-hidden="true" />
+              </button>
+            )}
             <button
               className="btn"
               style={{ minHeight: 36, padding: "0 18px", borderRadius: 999, fontSize: 13, flexShrink: 0 }}
@@ -121,6 +172,11 @@ export default function ScenariosPage() {
             >
               开始练习
             </button>
+            {open && (
+              <div className="scen-picker-row">
+                <ScenarioIconPicker value={iconKey} onChange={icon => changeIcon(s, icon)} />
+              </div>
+            )}
           </div>
         )
       })}
@@ -136,6 +192,8 @@ export default function ScenariosPage() {
           <div className="mt-3">
             <label className="field">标题 <span className="req">*</span></label>
             <input className="input" style={fieldStyle} value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} />
+            <label className="field">图标（AI 已推荐，可更换）</label>
+            <ScenarioIconPicker value={scenarioIconKey(draft)} onChange={icon => setDraft({ ...draft, icon })} />
             <label className="field">AI 角色设定（英文） <span className="req">*</span></label>
             <textarea className="input" style={fieldStyle} rows={2} value={draft.persona}
               onChange={e => setDraft({ ...draft, persona: e.target.value })} />

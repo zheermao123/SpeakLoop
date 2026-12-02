@@ -4,7 +4,8 @@ import path from "node:path"
 import { beforeEach, expect, it } from "vitest"
 import { Scenario } from "@/lib/domain/types"
 import { read, update } from "@/lib/store/json-store"
-import { createScenario, draftScenario, getScenario, listScenarios } from "@/lib/services/scenario"
+import { createScenario, deleteScenario, draftScenario, getScenario, listScenarios, updateScenarioIcon } from "@/lib/services/scenario"
+import { isScenarioIconKey } from "@/lib/scenario-icons"
 import { FakeChatProvider } from "./fixtures/fake-providers"
 
 beforeEach(() => {
@@ -92,4 +93,66 @@ it("首次播种返回隔离副本，变异不污染种子", async () => {
   expect(again.map(s => s.id)).toEqual([
     "builtin-interview", "builtin-standup", "builtin-oneonone", "builtin-smalltalk",
   ])
+})
+
+it("createScenario 保存合法图标", async () => {
+  const s = await createScenario({ title: "谈判", persona: "You are Chris.", goals: ["a"], difficulty: "hard", icon: "handshake" })
+  expect((await getScenario(s.id))?.icon).toBe("handshake")
+})
+
+it("createScenario 图标非法或缺省时回退为合法图标", async () => {
+  const bad = await createScenario({ title: "谈判", persona: "You are Chris.", goals: ["a"], difficulty: "easy", icon: "nope" })
+  const none = await createScenario({ title: "培训", persona: "You are Pat.", goals: ["a"], difficulty: "easy" })
+  expect(isScenarioIconKey(bad.icon)).toBe(true)
+  expect(isScenarioIconKey(none.icon)).toBe(true)
+})
+
+it("draftScenario 草稿使用 AI 推荐的合法图标", async () => {
+  const chat = {
+    async chat() {
+      return JSON.stringify({ title: "采购谈判", persona: "You are a supplier.", personaZh: "你是供应商。", goals: ["a"], difficulty: "hard", icon: "cart" })
+    },
+  }
+  const d = await draftScenario("采购谈判", chat as unknown as FakeChatProvider)
+  expect(d.icon).toBe("cart")
+})
+
+it("draftScenario 草稿图标非法时回退为合法图标", async () => {
+  const chat = {
+    async chat() {
+      return JSON.stringify({ title: "采购谈判", persona: "You are a supplier.", goals: ["a"], difficulty: "hard", icon: "nope" })
+    },
+  }
+  const d = await draftScenario("采购谈判", chat as unknown as FakeChatProvider)
+  expect(isScenarioIconKey(d.icon)).toBe(true)
+})
+
+it("deleteScenario 删除自定义场景", async () => {
+  const s = await createScenario({ title: "谈判", persona: "You are Chris.", goals: ["a"], difficulty: "hard" })
+  await deleteScenario(s.id)
+  expect(await getScenario(s.id)).toBeUndefined()
+  expect((await listScenarios()).length).toBe(4)
+})
+
+it("deleteScenario 拒绝删除内置场景", async () => {
+  await expect(deleteScenario("builtin-interview")).rejects.toThrow("内置场景不可删除")
+  expect(await getScenario("builtin-interview")).toBeDefined()
+})
+
+it("deleteScenario 场景不存在时抛错", async () => {
+  await expect(deleteScenario("nope")).rejects.toThrow("场景不存在")
+})
+
+it("updateScenarioIcon 更新自定义场景图标", async () => {
+  const s = await createScenario({ title: "谈判", persona: "You are Chris.", goals: ["a"], difficulty: "hard" })
+  const updated = await updateScenarioIcon(s.id, "globe")
+  expect(updated.icon).toBe("globe")
+  expect((await getScenario(s.id))?.icon).toBe("globe")
+})
+
+it("updateScenarioIcon 拒绝内置场景与非法图标", async () => {
+  await expect(updateScenarioIcon("builtin-interview", "globe")).rejects.toThrow("内置场景不可修改")
+  const s = await createScenario({ title: "谈判", persona: "You are Chris.", goals: ["a"], difficulty: "hard" })
+  await expect(updateScenarioIcon(s.id, "nope")).rejects.toThrow("未知图标")
+  await expect(updateScenarioIcon("nope", "globe")).rejects.toThrow("场景不存在")
 })
