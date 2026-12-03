@@ -1,7 +1,5 @@
 "use client"
 
-import { Squircle } from "@squircle-js/react"
-import Link from "next/link"
 import { useEffect, useState } from "react"
 
 type ElectronAPI = {
@@ -46,38 +44,6 @@ export default function ExeTitlebar() {
             />
           </div>
         ) : null}
-        <Link
-          href="/"
-          className="no-drag"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            color: "var(--text-primary)",
-            textDecoration: "none",
-            fontWeight: 600,
-            whiteSpace: "nowrap",
-          }}
-        >
-          <Squircle
-            aria-hidden="true"
-            width={28}
-            height={28}
-            cornerRadius={9}
-            cornerSmoothing={0.8}
-            style={{
-              background: "linear-gradient(135deg, #007AFF, #0062CC)",
-              color: "#fff",
-              fontWeight: 700,
-              display: "grid",
-              placeItems: "center",
-              flexShrink: 0,
-            }}
-          >
-            S
-          </Squircle>
-          SpeakLoop
-        </Link>
       </div>
     </header>
   )
