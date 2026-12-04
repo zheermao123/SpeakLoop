@@ -27,6 +27,8 @@ beforeEach(() => {
   process.env.CHAT_BASE_URL = "http://saved.local"
   process.env.CHAT_API_KEY = "saved-key"
   process.env.CHAT_MODEL = "saved-model"
+  process.env.OCR_BASE_URL = "http://127.0.0.1:8105"
+  process.env.OCR_PROVIDER = "rapidocr-local"
 })
 
 async function post(payload: Record<string, unknown>) {
@@ -85,6 +87,38 @@ it("stt 测试使用表单 baseUrl", async () => {
     const j = await res.json()
     expect(j.ok).toBe(true)
     expect(fetchMock).toHaveBeenCalledWith("http://127.0.0.1:9999/health", expect.anything())
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it("ocr 测试使用表单 baseUrl 并请求 /health", async () => {
+  const fetchMock = vi.fn(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ model_loaded: true }),
+  }))
+  vi.stubGlobal("fetch", fetchMock)
+  try {
+    const res = await post({ target: "ocr", ocr: { baseUrl: "http://127.0.0.1:8102/" } })
+    const j = await res.json()
+    expect(j).toEqual({ ok: true, detail: "health 200 model_loaded=true", ms: expect.any(Number) })
+    expect(fetchMock).toHaveBeenCalledWith("http://127.0.0.1:8102/health", expect.anything())
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it("ocr 测试无覆盖或非法 URL 时回退已保存配置", async () => {
+  const fetchMock = vi.fn(async () => ({ ok: false, status: 503, json: async () => ({}) }))
+  vi.stubGlobal("fetch", fetchMock)
+  try {
+    await post({ target: "ocr" })
+    expect(fetchMock).toHaveBeenLastCalledWith("http://127.0.0.1:8105/health", expect.anything())
+    await post({ target: "ocr", ocr: { baseUrl: "ftp://bad" } })
+    expect(fetchMock).toHaveBeenLastCalledWith("http://127.0.0.1:8105/health", expect.anything())
+    const j = await (await post({ target: "ocr" })).json()
+    expect(j).toEqual({ ok: false, detail: "health 503 model_loaded=?", ms: expect.any(Number) })
   } finally {
     vi.unstubAllGlobals()
   }

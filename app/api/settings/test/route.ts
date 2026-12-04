@@ -7,6 +7,7 @@ type TestBody = {
   chat?: { baseUrl?: string; model?: string; apiKey?: string }
   stt?: { baseUrl?: string }
   tts?: { baseUrl?: string }
+  ocr?: { baseUrl?: string }
 }
 
 const validUrl = (u?: string) => (u && /^https?:\/\//.test(u.trim()) ? u.trim() : undefined)
@@ -30,9 +31,9 @@ export async function POST(req: NextRequest) {
       ])
       return NextResponse.json({ ok: true, detail: reply.slice(0, 80), ms: Date.now() - t0 })
     }
-    if (target === "stt" || target === "tts") {
-      const override = validUrl(target === "stt" ? body.stt?.baseUrl : body.tts?.baseUrl)
-      const base = (override ?? (target === "stt" ? cfg.stt.baseUrl : cfg.tts.baseUrl)).replace(/\/$/, "")
+    if (target === "stt" || target === "tts" || target === "ocr") {
+      const override = validUrl(target === "stt" ? body.stt?.baseUrl : target === "tts" ? body.tts?.baseUrl : body.ocr?.baseUrl)
+      const base = (override ?? (target === "stt" ? cfg.stt.baseUrl : target === "tts" ? cfg.tts.baseUrl : cfg.ocr.baseUrl)).replace(/\/$/, "")
       const r = await fetch(`${base}/health`, { signal: AbortSignal.timeout(5000) })
       const j = await r.json().catch(() => ({}) as Record<string, unknown>)
       return NextResponse.json({

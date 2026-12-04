@@ -383,7 +383,7 @@ async function stopListeningPorts(ports) {
 }
 
 async function stopVoiceServices() {
-  await stopListeningPorts([8100, 8101])
+  await stopListeningPorts([8100, 8101, 8102])
 }
 
 app.on("before-quit", e => {

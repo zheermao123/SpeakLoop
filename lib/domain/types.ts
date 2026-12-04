@@ -60,3 +60,16 @@ export interface VocabWord {
   lastUsedAt?: string
   createdAt: string
 }
+
+export interface Reading {
+  id: string
+  title: string
+  lang: "en"
+  createdAt: string
+  images: string[]
+  blocks: ReadingBlock[]
+}
+
+export type ReadingBlock =
+  | { id: string; kind: "heading"; text: string }
+  | { id: string; kind: "paragraph"; sentences: { id: string; text: string }[] }

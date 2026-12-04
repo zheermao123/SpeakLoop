@@ -17,6 +17,7 @@ function Test-Url($u) {
 
 $asrPy = "E:\miniconda3\envs\speakloop-asr\python.exe"
 $ttsPy = "E:\miniconda3\envs\speakloop-tts\python.exe"
+$ocrPy = "E:\miniconda3\envs\speakloop-ocr\python.exe"
 $serverDir = Join-Path $root "ai-server"
 
 if (-not (Test-Url "http://127.0.0.1:8100/health")) {
@@ -39,6 +40,16 @@ if (-not (Test-Url "http://127.0.0.1:8101/health")) {
     -RedirectStandardError (Join-Path $logDir "tts.err")
 }
 
+if ((Test-Path $ocrPy) -and -not (Test-Url "http://127.0.0.1:8102/health")) {
+  Log "starting ocr-server"
+  $env:AI_ROLE = "ocr"
+  Start-Process -FilePath $ocrPy `
+    -ArgumentList "-m", "uvicorn", "server:app", "--host", "127.0.0.1", "--port", "8102" `
+    -WorkingDirectory $serverDir -WindowStyle Hidden `
+    -RedirectStandardOutput (Join-Path $logDir "ocr.log") `
+    -RedirectStandardError (Join-Path $logDir "ocr.err")
+}
+
 $voiceDeadline = (Get-Date).AddSeconds(90)
 do {
   Start-Sleep -Seconds 2
@@ -51,4 +62,7 @@ try {
 } catch {}
 try {
   Invoke-WebRequest -Uri "http://127.0.0.1:8101/warmup" -Method POST -UseBasicParsing -TimeoutSec 5 | Out-Null
+} catch {}
+try {
+  Invoke-WebRequest -Uri "http://127.0.0.1:8102/warmup" -Method POST -UseBasicParsing -TimeoutSec 20 | Out-Null
 } catch {}

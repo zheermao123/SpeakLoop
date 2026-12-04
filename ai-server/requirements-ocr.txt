@@ -1,0 +1,6 @@
+rapidocr
+onnxruntime
+pillow
+fastapi
+uvicorn[standard]
+python-multipart

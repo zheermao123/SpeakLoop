@@ -8,6 +8,7 @@ function toMasked(cfg: AppConfig) {
     chat: { provider: cfg.chat.provider, baseUrl: cfg.chat.baseUrl, model: cfg.chat.model, apiKey: maskKey(cfg.chat.apiKey) },
     stt: { provider: cfg.stt.provider, baseUrl: cfg.stt.baseUrl },
     tts: { provider: cfg.tts.provider, baseUrl: cfg.tts.baseUrl, speaker: cfg.tts.speaker },
+    ocr: { provider: cfg.ocr.provider, baseUrl: cfg.ocr.baseUrl },
   }
 }
 
@@ -21,7 +22,8 @@ export async function PUT(req: NextRequest) {
   if (patch.chat?.provider && patch.chat.provider !== "openai-compatible") errors.push("chat.provider 仅支持 openai-compatible")
   if (patch.stt?.provider && patch.stt.provider !== "qwen3-local") errors.push("stt.provider 仅支持 qwen3-local")
   if (patch.tts?.provider && patch.tts.provider !== "qwen3-local") errors.push("tts.provider 仅支持 qwen3-local")
-  for (const u of [patch.chat?.baseUrl, patch.stt?.baseUrl, patch.tts?.baseUrl]) {
+  if (patch.ocr?.provider && patch.ocr.provider !== "rapidocr-local") errors.push("ocr.provider 仅支持 rapidocr-local")
+  for (const u of [patch.chat?.baseUrl, patch.stt?.baseUrl, patch.tts?.baseUrl, patch.ocr?.baseUrl]) {
     if (u && !/^https?:\/\//.test(u)) errors.push("baseUrl 必须以 http:// 或 https:// 开头")
   }
   if (errors.length) return NextResponse.json({ error: errors.join("；") }, { status: 400 })

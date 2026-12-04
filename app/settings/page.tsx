@@ -6,6 +6,7 @@ type Masked = {
   chat: { provider: string; baseUrl: string; model: string; apiKey: { configured: boolean; tail: string } }
   stt: { provider: string; baseUrl: string }
   tts: { provider: string; baseUrl: string; speaker: string }
+  ocr: { provider: string; baseUrl: string }
 }
 
 type TestResult = { ok: boolean; detail: string; ms: number }
@@ -38,6 +39,7 @@ export default function SettingsPage() {
         chat: { baseUrl: cfg.chat.baseUrl, model: cfg.chat.model },
         stt: { baseUrl: cfg.stt.baseUrl },
         tts: { baseUrl: cfg.tts.baseUrl, speaker: cfg.tts.speaker },
+        ocr: { baseUrl: cfg.ocr.baseUrl },
       }
       if (apiKey.trim()) (body.chat as Record<string, unknown>).apiKey = apiKey.trim()
       const r = await fetch("/api/settings", {
@@ -54,7 +56,7 @@ export default function SettingsPage() {
     }
   }
 
-  async function test(target: "chat" | "stt" | "tts") {
+  async function test(target: "chat" | "stt" | "tts" | "ocr") {
     if (!cfg) return
     setResults(r => ({ ...r, [target]: { ok: false, detail: "测试中…", ms: 0 } }))
     try {
@@ -67,8 +69,10 @@ export default function SettingsPage() {
         }
       } else if (target === "stt") {
         payload.stt = { baseUrl: cfg.stt.baseUrl }
-      } else {
+      } else if (target === "tts") {
         payload.tts = { baseUrl: cfg.tts.baseUrl }
+      } else {
+        payload.ocr = { baseUrl: cfg.ocr.baseUrl }
       }
       const r = await fetch("/api/settings/test", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
@@ -129,8 +133,15 @@ export default function SettingsPage() {
               onChange={e => setCfg({ ...cfg, tts: { ...cfg.tts, baseUrl: e.target.value } })} />
             <button className="btn" style={testBtnStyle} onClick={() => test("tts")}>测试 TTS</button>
           </div>
+          <div style={{ ...rowStyle, borderTop: "0.5px solid var(--separator-soft)" }}>
+            <label className="field" style={labelStyle}>OCR 地址（rapidocr-local）</label>
+            <input className="input" style={inputStyle} value={cfg.ocr.baseUrl}
+              onChange={e => setCfg({ ...cfg, ocr: { ...cfg.ocr, baseUrl: e.target.value } })} />
+            <button className="btn" style={testBtnStyle} onClick={() => test("ocr")}>测试 OCR</button>
+          </div>
           {results.stt && <p className="muted" style={{ margin: "2px 0 0" }}>{results.stt.ok ? "✓" : "✗"} {results.stt.detail}（{results.stt.ms}ms）</p>}
           {results.tts && <p className="muted" style={{ margin: "2px 0 0" }}>{results.tts.ok ? "✓" : "✗"} {results.tts.detail}（{results.tts.ms}ms）</p>}
+          {results.ocr && <p className="muted" style={{ margin: "2px 0 0" }}>{results.ocr.ok ? "✓" : "✗"} {results.ocr.detail}（{results.ocr.ms}ms）</p>}
         </div>
       </div>
 

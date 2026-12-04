@@ -1,6 +1,6 @@
 ﻿# scripts/stop-all.ps1 —— 停止语音双服务（8100/8101；供手动停止使用，Electron 退出时由主进程直接清理端口）
 param([switch]$Quiet)
-foreach ($port in 8100, 8101) {
+foreach ($port in 8100, 8101, 8102) {
   try {
     $pids = (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue).OwningProcess |
       Select-Object -Unique

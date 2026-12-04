@@ -1,6 +1,6 @@
 "use client"
 
-import { BookOpen, GearSix, House, Rows } from "@phosphor-icons/react"
+import { BookOpen, BookOpenText, GearSix, House, Rows } from "@phosphor-icons/react"
 import { Squircle } from "@squircle-js/react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
@@ -20,6 +20,7 @@ function getApi(): ElectronAPI | undefined {
 const NAV_ITEMS = [
   { href: "/", label: "仪表盘", Icon: House, exact: true },
   { href: "/scenarios", label: "场景", Icon: Rows, exact: false },
+  { href: "/reading", label: "朗读", Icon: BookOpenText, exact: false },
   { href: "/vocab", label: "生词本", Icon: BookOpen, exact: false },
   { href: "/settings", label: "设置", Icon: GearSix, exact: false },
 ]
