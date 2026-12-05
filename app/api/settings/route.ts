@@ -40,6 +40,6 @@ export async function PUT(req: NextRequest) {
   }
   if (patch.stt && patch.stt.apiKey === "") delete patch.stt.apiKey
   if (patch.tts && patch.tts.apiKey === "") delete patch.tts.apiKey
-  const saved = await saveConfig(patch)
-  return NextResponse.json(toMasked(saved))
+  await saveConfig(patch)
+  return NextResponse.json(toMasked(await resolveConfig()))
 }
