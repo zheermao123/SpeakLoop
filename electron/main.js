@@ -1,6 +1,8 @@
 ﻿import { app, BrowserWindow, dialog, ipcMain, safeStorage, session } from "electron"
 import { execFileSync, spawn } from "node:child_process"
+import crypto from "node:crypto"
 import fs from "node:fs"
+import http from "node:http"
 import net from "node:net"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -196,6 +198,7 @@ function spawnNextServer(port) {
       PORT: String(port),
       HOSTNAME: "127.0.0.1",
       DATA_DIR: path.join(userDataDir, "data"),
+      ...secretEnv(),
     },
     windowsHide: true,
     stdio: "ignore",
@@ -436,6 +439,9 @@ async function stopVoiceServices() {
 
 const SECRET_KEY_PATTERN = /^[A-Za-z0-9_.-]{1,64}$/
 
+let secretPort = 0
+let secretToken = ""
+
 function secretsFile() {
   return path.join(userDataDir, "secrets.json")
 }
@@ -459,6 +465,12 @@ function saveSecrets(store) {
   }
 }
 
+function encryptSecret(value) {
+  return safeStorage.isEncryptionAvailable()
+    ? safeStorage.encryptString(value).toString("base64")
+    : Buffer.from(value, "utf8").toString("base64")
+}
+
 function decryptSecretEntry(entry) {
   const buf = Buffer.from(entry, "base64")
   if (!safeStorage.isEncryptionAvailable()) return buf.toString("utf8")
@@ -467,6 +479,60 @@ function decryptSecretEntry(entry) {
   } catch {
     return null
   }
+}
+
+function startSecretService() {
+  if (!userDataDir) return
+  secretToken = crypto.randomBytes(24).toString("hex")
+  const server = http.createServer((req, res) => {
+    if (req.headers["x-secret-token"] !== secretToken) {
+      res.writeHead(403)
+      res.end()
+      return
+    }
+    const key = (req.url ?? "").replace(/^\/secret\//, "").replace(/\/$/, "")
+    if (!SECRET_KEY_PATTERN.test(key)) {
+      res.writeHead(400)
+      res.end()
+      return
+    }
+    if (req.method === "GET") {
+      const entry = loadSecrets()[key]
+      const value = typeof entry === "string" ? decryptSecretEntry(entry) : null
+      res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" })
+      res.end(value ?? "")
+      return
+    }
+    if (req.method === "POST") {
+      let body = ""
+      req.on("data", chunk => {
+        body += chunk
+        if (body.length > 10000) req.destroy()
+      })
+      req.on("end", () => {
+        if (!body) {
+          res.writeHead(400)
+          res.end()
+          return
+        }
+        const store = loadSecrets()
+        store[key] = encryptSecret(body)
+        res.writeHead(saveSecrets(store) ? 200 : 500)
+        res.end()
+      })
+      return
+    }
+    res.writeHead(405)
+    res.end()
+  })
+  server.listen(0, "127.0.0.1", () => {
+    secretPort = server.address().port
+    console.log("[main] secret service on 127.0.0.1:" + secretPort)
+  })
+}
+
+function secretEnv() {
+  return secretPort && secretToken ? { SPEAKLOOP_SECRET_PORT: String(secretPort), SPEAKLOOP_SECRET_TOKEN: secretToken } : {}
 }
 
 function registerSecureStorageHandlers() {
@@ -527,6 +593,7 @@ app.whenReady().then(async () => {
   }
 
   migrateData()
+  startSecretService()
   createWindow()
 
   try {
