@@ -62,8 +62,9 @@ export async function generateReport(sessionId: string, chat?: ChatProvider): Pr
   }
   const all = await listWords()
   const active = all.filter(w => w.status === "new" || w.status === "learning")
-  const fullText = session.turns.map(t => `${t.userText} ${t.aiText}`).join("\n")
-  await markUsedInSession(active, fullText)
+  const userTranscript = session.turns.map(t => t.userText).join("\n")
+  const aiTranscript = session.turns.map(t => t.aiText).join("\n")
+  await markUsedInSession(active, userTranscript, aiTranscript)
   await saveReport(sessionId, report)
   await endSession(sessionId)
   return report

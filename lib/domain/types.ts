@@ -57,6 +57,8 @@ export interface VocabWord {
   sourceSessionId: string
   status: VocabStatus
   timesEncountered: number
+  timesHeard?: number
+  nextReviewAt?: string
   lastUsedAt?: string
   createdAt: string
 }

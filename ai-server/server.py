@@ -20,7 +20,7 @@ if ROLE not in ("asr", "tts", "ocr"):
 MODELS_DIR = os.path.join(os.path.dirname(__file__), "models")
 ASR_NAME = os.environ.get("ASR_MODEL", "Qwen3-ASR-0.6B")
 ASR_NAME = ASR_NAME.split("/")[-1]  # accept repo-id form, use local dirname
-TTS_NAME = "Qwen3-TTS-12Hz-1.7B-CustomVoice"
+TTS_NAME = os.environ.get("TTS_MODEL", "Qwen3-TTS-12Hz-1.7B-CustomVoice")
 
 app = FastAPI(title=f"speakloop-{ROLE}-server")
 _loaded: dict = {"asr": None, "tts": None, "ocr": None}

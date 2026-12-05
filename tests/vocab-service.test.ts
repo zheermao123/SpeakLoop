@@ -27,6 +27,43 @@ it("selectForInjection 过滤 mastered/ignored 并按次数升序取前5", () =>
   expect(picked.map(p => p.id)).toEqual(["b", "a", "e", "f", "g"])
 })
 
+it("selectForInjection 到期词优先且按 nextReviewAt 从早到晚", () => {
+  const base = Date.now()
+  const words = [
+    w({ id: "late", word: "alpha", timesEncountered: 0, nextReviewAt: new Date(base - 60000).toISOString() }),
+    w({ id: "early", word: "beta", timesEncountered: 9, nextReviewAt: new Date(base - 120000).toISOString() }),
+    w({ id: "future", word: "gamma", timesEncountered: 0, nextReviewAt: new Date(base + 600000).toISOString() }),
+    w({ id: "plain", word: "delta", timesEncountered: 1 }),
+  ]
+  expect(selectForInjection(words).map(p => p.id)).toEqual(["early", "late", "future", "plain"])
+})
+
+it("selectForInjection limit 生效：到期词挤占普通名额", () => {
+  const base = Date.now()
+  const words = [
+    w({ id: "a", word: "alpha", timesEncountered: 0 }),
+    w({ id: "b", word: "beta", timesEncountered: 1 }),
+    w({ id: "c", word: "gamma", timesEncountered: 2 }),
+    w({ id: "d", word: "delta", timesEncountered: 3, nextReviewAt: new Date(base - 60000).toISOString() }),
+  ]
+  expect(selectForInjection(words, 3).map(p => p.id)).toEqual(["d", "a", "b"])
+})
+
+it("selectForInjection 到期但已掌握/忽略的词不参与", () => {
+  const base = Date.now()
+  const words = [
+    w({ id: "m", word: "alpha", status: "mastered", nextReviewAt: new Date(base - 60000).toISOString() }),
+    w({ id: "i", word: "beta", status: "ignored", nextReviewAt: new Date(base - 60000).toISOString() }),
+    w({ id: "n", word: "gamma", timesEncountered: 0 }),
+  ]
+  expect(selectForInjection(words).map(p => p.id)).toEqual(["n"])
+})
+
+it("selectForInjection 次数相同时保持输入顺序（稳定）", () => {
+  const words = ["a", "b", "c", "d", "e", "f"].map(id => w({ id, word: id, timesEncountered: 0 }))
+  expect(selectForInjection(words).map(p => p.id)).toEqual(["a", "b", "c", "d", "e"])
+})
+
 it("containsWord 命中词形变化", () => {
   expect(containsWord("We negotiated the deadline yesterday.", "negotiate")).toBe(true)
   expect(containsWord("He negotiates hard.", "negotiate")).toBe(true)
@@ -66,9 +103,40 @@ it("addWord 对已存在词应用新状态", async () => {
 it("markUsedInSession 更新计数与状态", async () => {
   await addWord({ word: "blocker", translation: "阻碍", example: "e", sourceSessionId: "s1" })
   const active = (await listWords()).filter(x => x.status !== "ignored" && x.status !== "mastered")
-  await markUsedInSession(active, "We hit a blocker in the API integration.")
+  await markUsedInSession(active, "We hit a blocker in the API integration.", "")
   const [after] = await listWords()
   expect(after.timesEncountered).toBe(1)
   expect(after.status).toBe("learning")
   expect(after.lastUsedAt).toBeTruthy()
+  expect(after.timesHeard).toBeUndefined()
+})
+
+it("markUsedInSession 仅 AI 转写命中时只累计 timesHeard", async () => {
+  await addWord({ word: "blocker", translation: "阻碍", example: "e", sourceSessionId: "s1" })
+  const active = await listWords()
+  await markUsedInSession(active, "totally unrelated words here", "The blocker was resolved today.")
+  const [after] = await listWords()
+  expect(after.timesEncountered).toBe(0)
+  expect(after.timesHeard).toBe(1)
+  expect(after.status).toBe("new")
+  expect(after.lastUsedAt).toBeUndefined()
+})
+
+it("markUsedInSession 用户与 AI 同时命中时两个计数都生效", async () => {
+  await addWord({ word: "blocker", translation: "阻碍", example: "e", sourceSessionId: "s1" })
+  const active = await listWords()
+  await markUsedInSession(active, "we hit a blocker", "the blocker is gone")
+  const [after] = await listWords()
+  expect(after.timesEncountered).toBe(1)
+  expect(after.timesHeard).toBe(1)
+  expect(after.status).toBe("learning")
+  expect(after.lastUsedAt).toBeTruthy()
+})
+
+it("markUsedInSession 不在 active 列表的词不改动", async () => {
+  await addWord({ word: "blocker", translation: "阻碍", example: "e", sourceSessionId: "s1", status: "ignored" })
+  await markUsedInSession([], "we hit a blocker", "the blocker is gone")
+  const [after] = await listWords()
+  expect(after.timesEncountered).toBe(0)
+  expect(after.timesHeard).toBeUndefined()
 })

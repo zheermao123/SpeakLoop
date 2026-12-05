@@ -9,7 +9,11 @@ export class Qwen3LocalStt implements STTProvider {
   async transcribe(audio: Blob, _options?: { language?: string }): Promise<STTResult> {
     const fd = new FormData()
     fd.set("file", audio, "turn.webm")
-    const r = await this.f(`${this.baseUrl.replace(/\/$/, "")}/stt`, { method: "POST", body: fd })
+    const r = await this.f(`${this.baseUrl.replace(/\/$/, "")}/stt`, {
+      method: "POST",
+      body: fd,
+      signal: AbortSignal.timeout(60000),
+    })
     if (!r.ok) throw new Error(`stt failed: ${r.status}`)
     const j = await r.json()
     return { text: String(j.text ?? "") }

@@ -3,6 +3,7 @@ import { Scenario } from "@/lib/domain/types"
 import { isScenarioIconKey, SCENARIO_ICON_KEYS, scenarioIconKeyForText } from "@/lib/scenario-icons"
 import { ChatProvider, getChat } from "@/lib/providers/types"
 import { read, update } from "@/lib/store/json-store"
+import { TTS_VOICES } from "@/lib/voices"
 
 const SEED_SCENARIOS: Scenario[] = [
   {
@@ -94,6 +95,37 @@ export async function updateScenarioIcon(id: string, icon: string): Promise<Scen
   if (!target) throw new Error("场景不存在")
   if (target.builtin) throw new Error("内置场景不可修改")
   const updated = { ...target, icon }
+  await update<Scenario>("scenarios", d => d.map(s => (s.id === id ? updated : s)))
+  return updated
+}
+
+export interface ScenarioPatch {
+  title?: string
+  persona?: string
+  personaZh?: string
+  goals?: string[]
+  difficulty?: Scenario["difficulty"]
+  voice?: string
+}
+
+export async function updateScenario(id: string, patch: ScenarioPatch): Promise<Scenario> {
+  const target = (await listScenarios()).find(s => s.id === id)
+  if (!target) throw new Error("场景不存在")
+  if (target.builtin) throw new Error("内置场景不可修改")
+  if (patch.title !== undefined && !patch.title.trim()) throw new Error("标题不能为空")
+  if (patch.persona !== undefined && !patch.persona.trim()) throw new Error("角色设定不能为空")
+  if (patch.goals !== undefined && (!Array.isArray(patch.goals) || patch.goals.length === 0 || patch.goals.some(g => !g.trim()))) {
+    throw new Error("goals 不能为空")
+  }
+  if (patch.difficulty !== undefined && !["easy", "medium", "hard"].includes(patch.difficulty)) throw new Error("难度不合法")
+  if (patch.voice !== undefined && !(TTS_VOICES as readonly string[]).includes(patch.voice)) throw new Error("音色不合法")
+  const updated: Scenario = { ...target }
+  if (patch.title !== undefined) updated.title = patch.title
+  if (patch.persona !== undefined) updated.persona = patch.persona
+  if (patch.personaZh !== undefined) updated.personaZh = patch.personaZh
+  if (patch.goals !== undefined) updated.goals = [...patch.goals]
+  if (patch.difficulty !== undefined) updated.difficulty = patch.difficulty
+  if (patch.voice !== undefined) updated.voice = patch.voice
   await update<Scenario>("scenarios", d => d.map(s => (s.id === id ? updated : s)))
   return updated
 }

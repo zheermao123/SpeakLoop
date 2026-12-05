@@ -45,10 +45,13 @@ export async function deleteWord(id: string): Promise<void> {
 }
 
 export function selectForInjection(words: VocabWord[], limit = 5): VocabWord[] {
-  return words
-    .filter(x => x.status === "new" || x.status === "learning")
-    .sort((a, b) => a.timesEncountered - b.timesEncountered)
-    .slice(0, limit)
+  const candidates = words.filter(x => x.status === "new" || x.status === "learning")
+  const now = Date.now()
+  const dueAt = (x: VocabWord) => (x.nextReviewAt ? new Date(x.nextReviewAt).getTime() : NaN)
+  const isDue = (x: VocabWord) => dueAt(x) <= now
+  const due = candidates.filter(isDue).sort((a, b) => dueAt(a) - dueAt(b))
+  const rest = candidates.filter(x => !isDue(x)).sort((a, b) => a.timesEncountered - b.timesEncountered)
+  return [...due, ...rest].slice(0, limit)
 }
 
 function stripInflection(w: string): string {
@@ -90,16 +93,27 @@ export function containsWord(text: string, word: string): boolean {
   return stemTokens(text).some(tok => stemFamily(tok, t))
 }
 
-export async function markUsedInSession(active: VocabWord[], transcript: string): Promise<void> {
+export async function markUsedInSession(
+  active: VocabWord[],
+  userTranscript: string,
+  aiTranscript: string
+): Promise<void> {
   const now = new Date().toISOString()
   await update<VocabWord>("vocab", words =>
     words.map(x => {
-      if (!active.some(a => a.id === x.id) || !containsWord(transcript, x.word)) return x
+      if (!active.some(a => a.id === x.id)) return x
+      const userHit = containsWord(userTranscript, x.word)
+      const aiHit = containsWord(aiTranscript, x.word)
+      if (!userHit && !aiHit) return x
+      if (!userHit) {
+        return { ...x, timesHeard: (x.timesHeard ?? 0) + 1 }
+      }
       return {
         ...x,
         timesEncountered: x.timesEncountered + 1,
         lastUsedAt: now,
         status: x.status === "new" ? ("learning" as VocabStatus) : x.status,
+        ...(aiHit ? { timesHeard: (x.timesHeard ?? 0) + 1 } : {}),
       }
     })
   )

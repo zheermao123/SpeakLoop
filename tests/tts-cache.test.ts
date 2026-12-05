@@ -46,6 +46,27 @@ it("speaker 不同则 key 不同、重新合成", async () => {
   expect(cacheKey("hello", "Aiden")).not.toBe(cacheKey("hello", "Emma"))
 })
 
+it("variant 折入 key：云端与本地互不命中", async () => {
+  const dir = tmpDir()
+  const { cache, count, synth } = makeCache(dir)
+  await cache.synthesizeCached({ text: "hello", speaker: "Aiden", variant: "qwen3-local", synth: synth("a") })
+  const r = await cache.synthesizeCached({ text: "hello", speaker: "Aiden", variant: "openai-compatible:tts-1", synth: synth("b") })
+  expect(r.hit).toBe(false)
+  expect(count()).toBe(2)
+  expect(cacheKey("hello", "Aiden", null, "qwen3-local")).not.toBe(cacheKey("hello", "Aiden", null, "openai-compatible:tts-1"))
+  expect(cacheKey("hello", "Aiden")).toBe(cacheKey("hello", "Aiden", null, undefined))
+})
+
+it("instruct 与 variant 同时变化则 key 不同", async () => {
+  const dir = tmpDir()
+  const { cache, count, synth } = makeCache(dir)
+  await cache.synthesizeCached({ text: "hello", speaker: "Aiden", instruct: "温柔", variant: "qwen3-local", synth: synth("a") })
+  const r = await cache.synthesizeCached({ text: "hello", speaker: "Aiden", instruct: "严肃", variant: "qwen3-local", synth: synth("b") })
+  expect(r.hit).toBe(false)
+  expect(count()).toBe(2)
+  expect(cacheKey("hello", "Aiden", "温柔", "qwen3-local")).not.toBe(cacheKey("hello", "Aiden", "严肃", "qwen3-local"))
+})
+
 it("并发同 key 只合成一次", async () => {
   const dir = tmpDir()
   const { cache, count, synth } = makeCache(dir)

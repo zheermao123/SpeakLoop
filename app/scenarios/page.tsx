@@ -1,11 +1,12 @@
 "use client"
 
-import { Trash } from "@phosphor-icons/react"
+import { Pencil, Trash } from "@phosphor-icons/react"
 import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 import { ScenarioIconPicker, ScenarioTile } from "@/components/ScenarioIcon"
 import { Scenario } from "@/lib/domain/types"
 import { ScenarioIconKey, scenarioIconKey } from "@/lib/scenario-icons"
+import { TTS_VOICES } from "@/lib/voices"
 
 const fieldStyle = { backgroundColor: "#ffffff", border: "1px solid rgba(0, 0, 0, 0.08)", borderRadius: 12 }
 
@@ -23,6 +24,9 @@ export default function ScenariosPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const [picking, setPicking] = useState<string | null>(null)
+  const [editing, setEditing] = useState<Scenario | null>(null)
+  const [editGoals, setEditGoals] = useState("")
+  const [editVoice, setEditVoice] = useState("Aiden")
 
   const load = () => fetch("/api/scenarios").then(r => r.json()).then(setList).catch(() => {})
   useEffect(() => { load() }, [])
@@ -119,6 +123,38 @@ export default function ScenariosPage() {
     }
   }
 
+  function openEdit(s: Scenario) {
+    setEditing(s)
+    setEditGoals(s.goals.join("\n"))
+    setEditVoice(s.voice && (TTS_VOICES as readonly string[]).includes(s.voice) ? s.voice : "Aiden")
+    setError("")
+  }
+
+  async function saveEdit() {
+    if (!editing) return
+    setBusy(true); setError("")
+    try {
+      const r = await fetch(`/api/scenarios/${editing.id}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: editing.title,
+          persona: editing.persona,
+          personaZh: editing.personaZh?.trim() ?? "",
+          goals: editGoals.split("\n").map(s => s.trim()).filter(Boolean),
+          difficulty: editing.difficulty,
+          voice: editVoice,
+        }),
+      })
+      if (!r.ok) throw new Error(await errorOf(r, "保存失败"))
+      setEditing(null)
+      await load()
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <div>
       <h1 style={{ margin: "0 0 20px", fontSize: 28, fontWeight: 700, letterSpacing: "-0.02em" }}>选择场景</h1>
@@ -153,16 +189,29 @@ export default function ScenariosPage() {
             </div>
             <span className="chip" style={{ flexShrink: 0 }}>{s.difficulty}</span>
             {!s.builtin && (
-              <button
-                type="button"
-                className="icon-btn danger"
-                aria-label={`删除场景：${s.title}`}
-                title="删除场景"
-                disabled={busy}
-                onClick={() => removeScenario(s)}
-              >
-                <Trash size={18} aria-hidden="true" />
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label={`编辑场景：${s.title}`}
+                  title="编辑场景"
+                  aria-expanded={editing?.id === s.id}
+                  disabled={busy}
+                  onClick={() => (editing?.id === s.id ? setEditing(null) : openEdit(s))}
+                >
+                  <Pencil size={18} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn danger"
+                  aria-label={`删除场景：${s.title}`}
+                  title="删除场景"
+                  disabled={busy}
+                  onClick={() => removeScenario(s)}
+                >
+                  <Trash size={18} aria-hidden="true" />
+                </button>
+              </>
             )}
             <button
               className="btn"
@@ -175,6 +224,34 @@ export default function ScenariosPage() {
             {open && (
               <div className="scen-picker-row">
                 <ScenarioIconPicker value={iconKey} onChange={icon => changeIcon(s, icon)} />
+              </div>
+            )}
+            {editing?.id === s.id && (
+              <div style={{ flexBasis: "100%", marginTop: 4 }}>
+                <label className="field">标题 <span className="req">*</span></label>
+                <input className="input" style={fieldStyle} value={editing.title} onChange={e => setEditing({ ...editing, title: e.target.value })} />
+                <label className="field">AI 角色设定（英文） <span className="req">*</span></label>
+                <textarea className="input" style={fieldStyle} rows={2} value={editing.persona}
+                  onChange={e => setEditing({ ...editing, persona: e.target.value })} />
+                <label className="field">中文翻译（选填）</label>
+                <textarea className="input" style={fieldStyle} rows={2} value={editing.personaZh ?? ""}
+                  onChange={e => setEditing({ ...editing, personaZh: e.target.value })} />
+                <label className="field">练习目标（每行一个，英文） <span className="req">*</span></label>
+                <textarea className="input" style={fieldStyle} rows={3} value={editGoals}
+                  onChange={e => setEditGoals(e.target.value)} />
+                <label className="field">难度</label>
+                <select className="input" style={fieldStyle} value={editing.difficulty}
+                  onChange={e => setEditing({ ...editing, difficulty: e.target.value as Scenario["difficulty"] })}>
+                  <option value="easy">easy</option><option value="medium">medium</option><option value="hard">hard</option>
+                </select>
+                <label className="field">音色</label>
+                <select className="input" style={fieldStyle} value={editVoice} onChange={e => setEditVoice(e.target.value)}>
+                  {TTS_VOICES.map(v => <option key={v} value={v}>{v}</option>)}
+                </select>
+                <div className="row mt-2">
+                  <button className="btn" disabled={busy} onClick={saveEdit}>保存</button>
+                  <button className="btn btn-secondary" onClick={() => setEditing(null)}>取消</button>
+                </div>
               </div>
             )}
           </div>

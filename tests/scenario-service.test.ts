@@ -4,7 +4,7 @@ import path from "node:path"
 import { beforeEach, expect, it } from "vitest"
 import { Scenario } from "@/lib/domain/types"
 import { read, update } from "@/lib/store/json-store"
-import { createScenario, deleteScenario, draftScenario, getScenario, listScenarios, updateScenarioIcon } from "@/lib/services/scenario"
+import { createScenario, deleteScenario, draftScenario, getScenario, listScenarios, updateScenario, updateScenarioIcon } from "@/lib/services/scenario"
 import { isScenarioIconKey } from "@/lib/scenario-icons"
 import { FakeChatProvider } from "./fixtures/fake-providers"
 
@@ -155,4 +155,57 @@ it("updateScenarioIcon 拒绝内置场景与非法图标", async () => {
   const s = await createScenario({ title: "谈判", persona: "You are Chris.", goals: ["a"], difficulty: "hard" })
   await expect(updateScenarioIcon(s.id, "nope")).rejects.toThrow("未知图标")
   await expect(updateScenarioIcon("nope", "globe")).rejects.toThrow("场景不存在")
+})
+
+it("updateScenario 更新自定义场景全部字段并持久化", async () => {
+  const s = await createScenario({ title: "谈判", persona: "You are Chris.", goals: ["a"], difficulty: "hard" })
+  const updated = await updateScenario(s.id, {
+    title: "价格谈判",
+    persona: "You are Pat.",
+    personaZh: "你是 Pat。",
+    goals: ["a", "b"],
+    difficulty: "easy",
+    voice: "Serena",
+  })
+  expect(updated.title).toBe("价格谈判")
+  expect(updated.persona).toBe("You are Pat.")
+  expect(updated.personaZh).toBe("你是 Pat。")
+  expect(updated.goals).toEqual(["a", "b"])
+  expect(updated.difficulty).toBe("easy")
+  expect(updated.voice).toBe("Serena")
+  const stored = await getScenario(s.id)
+  expect(stored?.title).toBe("价格谈判")
+  expect(stored?.voice).toBe("Serena")
+})
+
+it("updateScenario 允许部分字段更新", async () => {
+  const s = await createScenario({ title: "谈判", persona: "You are Chris.", goals: ["a"], difficulty: "hard" })
+  const updated = await updateScenario(s.id, { title: "only-title" })
+  expect(updated.title).toBe("only-title")
+  expect(updated.persona).toBe("You are Chris.")
+  expect(updated.difficulty).toBe("hard")
+  expect(updated.voice).toBeUndefined()
+})
+
+it("updateScenario 拒绝内置场景与不存在的场景", async () => {
+  await expect(updateScenario("builtin-interview", { title: "x" })).rejects.toThrow("内置场景不可修改")
+  await expect(updateScenario("nope", { title: "x" })).rejects.toThrow("场景不存在")
+})
+
+it("updateScenario 校验 goals/难度/音色/非空标题与角色", async () => {
+  const s = await createScenario({ title: "谈判", persona: "You are Chris.", goals: ["a"], difficulty: "hard" })
+  await expect(updateScenario(s.id, { goals: [] })).rejects.toThrow("goals 不能为空")
+  await expect(updateScenario(s.id, { goals: ["a", ""] })).rejects.toThrow("goals 不能为空")
+  await expect(updateScenario(s.id, { difficulty: "impossible" as Scenario["difficulty"] })).rejects.toThrow("难度不合法")
+  await expect(updateScenario(s.id, { voice: "Morgan" })).rejects.toThrow("音色不合法")
+  await expect(updateScenario(s.id, { title: "   " })).rejects.toThrow("标题不能为空")
+  await expect(updateScenario(s.id, { persona: "" })).rejects.toThrow("角色设定不能为空")
+})
+
+it("updateScenario 接受全部合法音色", async () => {
+  const s = await createScenario({ title: "谈判", persona: "You are Chris.", goals: ["a"], difficulty: "hard" })
+  for (const voice of ["Aiden", "Ryan", "Vivian", "Serena", "Uncle_Fu", "Dylan", "Eric", "Ono_Anna", "Sohee"]) {
+    const updated = await updateScenario(s.id, { voice })
+    expect(updated.voice).toBe(voice)
+  }
 })

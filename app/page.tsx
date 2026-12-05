@@ -6,6 +6,7 @@ import { useEffect, useState } from "react"
 import { CalendarBlank, CaretLeft, CaretRight, Lightbulb, SpeakerHigh } from "@phosphor-icons/react"
 import { ScenarioTile } from "@/components/ScenarioIcon"
 import { relativeTime } from "@/lib/format"
+import { useAudioPlayer } from "@/lib/use-audio-player"
 import { Scenario, Session, VocabStatus, VocabWord } from "@/lib/domain/types"
 import { ScenarioIconKey, scenarioIconKey } from "@/lib/scenario-icons"
 
@@ -50,6 +51,7 @@ export default function Dashboard() {
   const [words, setWords] = useState<VocabWord[]>([])
   const [loading, setLoading] = useState(true)
   const [insightIndex, setInsightIndex] = useState(0)
+  const { play: playWord } = useAudioPlayer()
 
   useEffect(() => {
     Promise.all([
@@ -106,23 +108,6 @@ export default function Dashboard() {
     insightCount === 0
       ? "暂无错误记录，保持练习！"
       : `「${typeLabel[topErrors[insightPos][0]] ?? topErrors[insightPos][0]}」出现 ${topErrors[insightPos][1]} 次——${insightHint[topErrors[insightPos][0]] ?? "多加留意"}`
-
-  async function speakWord(text: string) {
-    try {
-      const r = await fetch("/api/tts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
-      })
-      if (!r.ok) return
-      const buf = await r.arrayBuffer()
-      const a = new Audio(URL.createObjectURL(new Blob([buf], { type: "audio/wav" })))
-      a.onended = () => URL.revokeObjectURL(a.src)
-      a.onerror = () => URL.revokeObjectURL(a.src)
-      a.play().catch(() => {})
-    } catch {
-    }
-  }
 
   async function startPractice(scenarioId: string) {
     try {
@@ -307,7 +292,7 @@ export default function Dashboard() {
                   {w.word}
                 </span>
                 <span className={"vocab-status-pill " + w.status} style={{ flexShrink: 0 }}>{statusLabel[w.status]}</span>
-                <button type="button" className="icon-inline" aria-label={`发音：${w.word}`} onClick={() => speakWord(w.word)}>
+                <button type="button" className="icon-inline" aria-label={`发音：${w.word}`} onClick={() => playWord(w.id, w.word)}>
                   <SpeakerHigh size={14} aria-hidden="true" />
                 </button>
               </div>

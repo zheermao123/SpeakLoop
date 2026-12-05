@@ -15,12 +15,13 @@ export interface TtsCache {
     text: string
     speaker: string
     instruct?: string | null
+    variant?: string
     synth: () => Promise<ArrayBuffer>
   }): Promise<TtsCacheEntry>
 }
 
-export function cacheKey(text: string, speaker: string, instruct?: string | null) {
-  return createHash("sha256").update(`${text}\u0000${speaker}\u0000${instruct ?? ""}`).digest("hex")
+export function cacheKey(text: string, speaker: string, instruct?: string | null, variant?: string) {
+  return createHash("sha256").update(`${text}\u0000${speaker}\u0000${instruct ?? ""}\u0000${variant ?? ""}`).digest("hex")
 }
 
 export function createTtsCache(opts?: { dataDir?: () => string; capBytes?: number }): TtsCache {
@@ -65,7 +66,7 @@ export function createTtsCache(opts?: { dataDir?: () => string; capBytes?: numbe
 
   return {
     synthesizeCached(req) {
-      const key = cacheKey(req.text, req.speaker, req.instruct)
+      const key = cacheKey(req.text, req.speaker, req.instruct, req.variant)
       const file = path.join(dir(), `${key}.wav`)
       const mapKey = file
       const run = async (): Promise<TtsCacheEntry> => {

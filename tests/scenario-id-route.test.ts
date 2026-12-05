@@ -66,3 +66,35 @@ it("PATCH 拒绝内置场景与非法图标", async () => {
   const s = await createCustom()
   expect((await call("PATCH", s.id, { icon: "nope" })).status).toBe(400)
 })
+
+it("PATCH 更新自定义场景字段并返回最新场景", async () => {
+  const s = await createCustom()
+  const res = await call("PATCH", s.id, { title: "价格谈判", goals: ["g1", "g2"], difficulty: "easy", voice: "Serena" })
+  expect(res.status).toBe(200)
+  const j = await res.json()
+  expect(j.title).toBe("价格谈判")
+  expect(j.goals).toEqual(["g1", "g2"])
+  expect(j.difficulty).toBe("easy")
+  expect(j.voice).toBe("Serena")
+})
+
+it("PATCH 可同时更新图标与字段", async () => {
+  const s = await createCustom()
+  const j = await (await call("PATCH", s.id, { icon: "globe", title: "新标题" })).json()
+  expect(j.icon).toBe("globe")
+  expect(j.title).toBe("新标题")
+})
+
+it("PATCH 非法字段返回 400", async () => {
+  const s = await createCustom()
+  expect((await call("PATCH", s.id, { goals: [] })).status).toBe(400)
+  expect((await call("PATCH", s.id, { voice: "Morgan" })).status).toBe(400)
+  expect((await call("PATCH", s.id, { difficulty: "harder" })).status).toBe(400)
+  expect((await call("PATCH", s.id, {})).status).toBe(400)
+  expect((await call("PATCH", s.id, { difficulty: 3 })).status).toBe(400)
+})
+
+it("PATCH 内置场景改字段返回 400，不存在返回 404", async () => {
+  expect((await call("PATCH", "builtin-interview", { title: "x" })).status).toBe(400)
+  expect((await call("PATCH", "nope", { title: "x" })).status).toBe(404)
+})

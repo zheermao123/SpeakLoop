@@ -1,4 +1,4 @@
-﻿import { app, BrowserWindow, dialog, ipcMain, session } from "electron"
+﻿import { app, BrowserWindow, dialog, ipcMain, safeStorage, session } from "electron"
 import { execFileSync, spawn } from "node:child_process"
 import fs from "node:fs"
 import net from "node:net"
@@ -110,6 +110,41 @@ function loadUserDataEnv() {
   return env
 }
 
+function portFromBaseUrl(value, fallback) {
+  if (typeof value !== "string") return fallback
+  const m = value.match(/:([0-9]{1,5})(?=\/|$)/)
+  const port = m ? Number(m[1]) : 0
+  return port > 0 && port <= 65535 ? port : fallback
+}
+
+function readVoicePorts() {
+  const fallback = { stt: 8100, tts: 8101, ocr: 8102 }
+  if (!userDataDir) return fallback
+  try {
+    const config = JSON.parse(fs.readFileSync(path.join(userDataDir, "data", "config.json"), "utf8"))
+    return {
+      stt: portFromBaseUrl(config?.stt?.baseUrl, fallback.stt),
+      tts: portFromBaseUrl(config?.tts?.baseUrl, fallback.tts),
+      ocr: portFromBaseUrl(config?.ocr?.baseUrl, fallback.ocr),
+    }
+  } catch {
+    return fallback
+  }
+}
+
+function readRecordedServicePids() {
+  const out = { asr: 0, tts: 0, ocr: 0 }
+  if (!userDataDir) return out
+  try {
+    const raw = JSON.parse(fs.readFileSync(path.join(userDataDir, "pids.json"), "utf8"))
+    for (const key of Object.keys(out)) {
+      const pid = Number(raw?.[key])
+      if (Number.isInteger(pid) && pid > 0) out[key] = pid
+    }
+  } catch {}
+  return out
+}
+
 function isPortFree(port) {
   return new Promise(resolve => {
     const server = net.createServer()
@@ -199,17 +234,19 @@ function repoRootForScripts() {
 
 function startVoiceServices() {
   try {
+    const args = [
+      "-NoProfile",
+      "-NonInteractive",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      path.join(scriptsDir(), "start-all.ps1"),
+      "-Silent",
+    ]
+    if (userDataDir) args.push("-PidsFile", path.join(userDataDir, "pids.json"))
     const proc = spawn(
       "powershell",
-      [
-        "-NoProfile",
-        "-NonInteractive",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-File",
-        path.join(scriptsDir(), "start-all.ps1"),
-        "-Silent",
-      ],
+      args,
       {
         env: { ...process.env, SPEAKLOOP_REPO_ROOT: repoRootForScripts() },
         windowsHide: true,
@@ -235,11 +272,12 @@ async function probeHealth(url) {
 
 async function restartVoiceServices() {
   startVoiceServices()
+  const ports = readVoicePorts()
   const deadline = Date.now() + 120000
   while (Date.now() < deadline) {
     const [asr, tts] = await Promise.all([
-      probeHealth("http://127.0.0.1:8100/health"),
-      probeHealth("http://127.0.0.1:8101/health"),
+      probeHealth(`http://127.0.0.1:${ports.stt}/health`),
+      probeHealth(`http://127.0.0.1:${ports.tts}/health`),
     ])
     if (asr && tts) return { ok: true }
     await delay(1000)
@@ -383,7 +421,83 @@ async function stopListeningPorts(ports) {
 }
 
 async function stopVoiceServices() {
-  await stopListeningPorts([8100, 8101, 8102])
+  const recorded = readRecordedServicePids()
+  for (const pid of Object.values(recorded)) {
+    if (!pid) continue
+    try {
+      await waitForExit(
+        spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" }),
+        4000,
+      )
+    } catch {}
+  }
+  await stopListeningPorts(Object.values(readVoicePorts()))
+}
+
+const SECRET_KEY_PATTERN = /^[A-Za-z0-9_.-]{1,64}$/
+
+function secretsFile() {
+  return path.join(userDataDir, "secrets.json")
+}
+
+function loadSecrets() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(secretsFile(), "utf8"))
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) return raw
+  } catch {}
+  return {}
+}
+
+function saveSecrets(store) {
+  try {
+    fs.mkdirSync(userDataDir, { recursive: true })
+    fs.writeFileSync(secretsFile(), JSON.stringify(store, null, 2), "utf8")
+    return true
+  } catch (err) {
+    console.error("[main] secrets save failed:", err.message)
+    return false
+  }
+}
+
+function decryptSecretEntry(entry) {
+  const buf = Buffer.from(entry, "base64")
+  if (!safeStorage.isEncryptionAvailable()) return buf.toString("utf8")
+  try {
+    return safeStorage.decryptString(buf)
+  } catch {
+    return null
+  }
+}
+
+function registerSecureStorageHandlers() {
+  ipcMain.handle("secure:get", (_event, key) => {
+    try {
+      if (typeof key !== "string" || !SECRET_KEY_PATTERN.test(key)) return null
+      const entry = loadSecrets()[key]
+      if (typeof entry !== "string") return null
+      return decryptSecretEntry(entry)
+    } catch (err) {
+      console.error("[main] secure get failed:", err.message)
+      return null
+    }
+  })
+
+  ipcMain.handle("secure:set", (_event, key, value) => {
+    try {
+      if (typeof key !== "string" || !SECRET_KEY_PATTERN.test(key)) return false
+      if (typeof value !== "string" || value.length > 10000) return false
+      const store = loadSecrets()
+      if (safeStorage.isEncryptionAvailable()) {
+        store[key] = safeStorage.encryptString(value).toString("base64")
+      } else {
+        store[key] = Buffer.from(value, "utf8").toString("base64")
+      }
+      return saveSecrets(store)
+    } catch (err) {
+      console.error("[main] secure set failed:", err.message)
+      return false
+    }
+  })
 }
 
 app.on("before-quit", e => {
@@ -404,6 +518,7 @@ app.on("before-quit", e => {
 app.whenReady().then(async () => {
   appRoot = app.getAppPath()
   userDataDir = app.getPath("userData")
+  registerSecureStorageHandlers()
 
   if (devMode) {
     createWindow()

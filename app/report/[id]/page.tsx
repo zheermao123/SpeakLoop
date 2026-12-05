@@ -4,13 +4,15 @@ import { SpeakerHigh } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useEffect, useState } from "react"
 import { CSSProperties } from "react"
-import { Report, Session } from "@/lib/domain/types"
+import { Report, Session, VocabWord } from "@/lib/domain/types"
 
 const typeLabel: Record<string, string> = { grammar: "语法", vocab: "用词", idiom: "地道表达" }
 const typePillClass: Record<string, string> = { grammar: "pill pill-red", vocab: "pill pill-orange", idiom: "pill" }
 const typePillStyle: Record<string, CSSProperties> = {
   idiom: { background: "rgba(91, 91, 214, 0.12)", color: "var(--badge-indigo)" },
 }
+
+const handledLabel: Record<string, string> = { new: "已加入", learning: "学习中", mastered: "已掌握", ignored: "已忽略" }
 
 export default function ReportPage({ params }: { params: Promise<{ id: string }> }) {
   const [session, setSession] = useState<Session | null>(null)
@@ -25,6 +27,19 @@ export default function ReportPage({ params }: { params: Promise<{ id: string }>
       setSession(s)
       if (!s?.report) {
         setRawReport(sessionStorage.getItem(`report-raw-${id}`))
+        return
+      }
+      if (s.report.vocabCandidates.length === 0) return
+      try {
+        const words: VocabWord[] = await fetch("/api/vocab").then(r => r.json())
+        const statusOf = new Map(words.map(w => [w.word.toLowerCase(), w.status]))
+        const pre: Record<string, string> = {}
+        for (const v of s.report.vocabCandidates) {
+          const status = statusOf.get(v.word.toLowerCase())
+          if (status) pre[v.word] = status
+        }
+        setHandled(prev => ({ ...pre, ...prev }))
+      } catch {
       }
     })()
   }, [params])
@@ -49,6 +64,12 @@ export default function ReportPage({ params }: { params: Promise<{ id: string }>
 
   if (!session) return <p className="muted">加载中…</p>
   const report: Report | undefined = session.report
+  const turnCount = session.turns.length
+  const hasDuration = session.turns.some(t => typeof t.duration === "number")
+  const totalDurationMs = session.turns.reduce((acc, t) => acc + (t.duration ?? 0), 0)
+  const spokenSeconds = hasDuration ? Math.round(totalDurationMs / 1000) : null
+  const wordCount = session.turns.reduce((acc, t) => acc + (t.userText.match(/[A-Za-z']+/g)?.length ?? 0), 0)
+  const wpm = hasDuration && totalDurationMs > 0 ? Math.round(wordCount / (totalDurationMs / 60000)) : null
   if (!report) {
     return (
       <div>
@@ -83,6 +104,11 @@ export default function ReportPage({ params }: { params: Promise<{ id: string }>
         <p style={{ margin: "8px 0 0", fontSize: 21, fontWeight: 700, letterSpacing: "-0.02em", lineHeight: 1.45 }}>
           {report.summary}
         </p>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 14 }}>
+          <span className="chip">总轮次 {turnCount}</span>
+          <span className="chip">有效开口总时长 {spokenSeconds === null ? "—" : `${spokenSeconds} 秒`}</span>
+          <span className="chip">平均语速 {wpm === null ? "—" : `${wpm} WPM`}</span>
+        </div>
       </div>
       {report.highlights.length > 0 && (
         <div className="card">
@@ -144,7 +170,7 @@ export default function ReportPage({ params }: { params: Promise<{ id: string }>
                   <div className="muted" style={{ fontStyle: "italic" }}>{v.example}</div>
                 </div>
                 {handled[v.word] ? (
-                  <span className="chip" style={{ flexShrink: 0 }}>{handled[v.word] === "new" ? "已加入" : "已忽略"}</span>
+                  <span className="chip" style={{ flexShrink: 0 }}>{handledLabel[handled[v.word]] ?? "已处理"}</span>
                 ) : (
                   <span style={{ display: "flex", gap: 8, flexShrink: 0 }}>
                     <button

@@ -64,12 +64,12 @@ const ABBREVIATIONS_BEFORE_DIGIT = new Set([
 
 const segmenter = new Intl.Segmenter("en", { granularity: "sentence" })
 
-export async function runOcr(image: Buffer, mime: string, baseUrl: string, fetchImpl?: typeof fetch): Promise<OcrPage> {
+export async function runOcr(image: Buffer, mime: string, baseUrl: string, fetchImpl?: typeof fetch, timeoutMs = 60000): Promise<OcrPage> {
   const form = new FormData()
   form.append("file", new Blob([new Uint8Array(image)], { type: mime }), `page.${IMAGE_TYPES[mime] ?? "jpg"}`)
   let res: Response
   try {
-    res = await (fetchImpl ?? fetch)(`${baseUrl.replace(/\/$/, "")}/ocr`, { method: "POST", body: form })
+    res = await (fetchImpl ?? fetch)(`${baseUrl.replace(/\/$/, "")}/ocr`, { method: "POST", body: form, signal: AbortSignal.timeout(timeoutMs) })
   } catch {
     throw new Error(OCR_UNREACHABLE)
   }

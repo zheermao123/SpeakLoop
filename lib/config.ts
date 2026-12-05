@@ -3,8 +3,8 @@ import path from "node:path"
 
 export interface AppConfig {
   chat: { provider: string; baseUrl: string; apiKey: string; model: string; headers?: Record<string, string> }
-  stt: { provider: string; baseUrl: string }
-  tts: { provider: string; baseUrl: string; speaker: string }
+  stt: { provider: string; baseUrl: string; apiKey: string; model: string }
+  tts: { provider: string; baseUrl: string; speaker: string; apiKey: string; model: string; instruct: string | null }
   ocr: { provider: string; baseUrl: string }
 }
 
@@ -12,8 +12,8 @@ type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]>
 
 const DEFAULTS: AppConfig = {
   chat: { provider: "openai-compatible", baseUrl: "", apiKey: "", model: "" },
-  stt: { provider: "qwen3-local", baseUrl: "http://127.0.0.1:8100" },
-  tts: { provider: "qwen3-local", baseUrl: "http://127.0.0.1:8101", speaker: "Aiden" },
+  stt: { provider: "qwen3-local", baseUrl: "http://127.0.0.1:8100", apiKey: "", model: "" },
+  tts: { provider: "qwen3-local", baseUrl: "http://127.0.0.1:8101", speaker: "Aiden", apiKey: "", model: "", instruct: null },
   ocr: { provider: "rapidocr-local", baseUrl: "http://127.0.0.1:8102" },
 }
 
@@ -63,11 +63,16 @@ export async function resolveConfig(): Promise<AppConfig> {
     stt: {
       provider: process.env.STT_PROVIDER ?? DEFAULTS.stt.provider,
       baseUrl: process.env.STT_BASE_URL ?? DEFAULTS.stt.baseUrl,
+      apiKey: process.env.STT_API_KEY ?? "",
+      model: process.env.STT_MODEL ?? "",
     },
     tts: {
       provider: process.env.TTS_PROVIDER ?? DEFAULTS.tts.provider,
       baseUrl: process.env.TTS_BASE_URL ?? DEFAULTS.tts.baseUrl,
       speaker: process.env.TTS_SPEAKER ?? DEFAULTS.tts.speaker,
+      apiKey: process.env.TTS_API_KEY ?? "",
+      model: process.env.TTS_MODEL ?? "",
+      instruct: process.env.TTS_INSTRUCT ?? null,
     },
     ocr: {
       provider: process.env.OCR_PROVIDER ?? DEFAULTS.ocr.provider,

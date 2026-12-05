@@ -50,3 +50,33 @@ it("tts：默认音色 Aiden，非 2xx 抛错", async () => {
   await expect(tts.synthesize("Hi.")).rejects.toThrow("500")
   expect(JSON.parse(body).speaker).toBe("Aiden")
 })
+
+it("tts：instruct 非空时随 body 转发", async () => {
+  let body = ""
+  const tts = new Qwen3LocalTts(
+    "http://127.0.0.1:8101",
+    async (_u, i) => {
+      body = String(i?.body)
+      return { ok: true, arrayBuffer: async () => new ArrayBuffer(4) } as unknown as Response
+    }
+  )
+  await tts.synthesize("你好。", { speaker: "Vivian", instruct: "用温柔的语气" })
+  expect(JSON.parse(body)).toEqual({ text: "你好。", speaker: "Vivian", instruct: "用温柔的语气" })
+})
+
+it("tts：instruct 为空或 null 时不进入 body", async () => {
+  const bodies: unknown[] = []
+  const tts = new Qwen3LocalTts(
+    "http://127.0.0.1:8101",
+    async (_u, i) => {
+      bodies.push(JSON.parse(String(i?.body)))
+      return { ok: true, arrayBuffer: async () => new ArrayBuffer(4) } as unknown as Response
+    }
+  )
+  await tts.synthesize("Hi.", { instruct: null })
+  await tts.synthesize("Hi.", { instruct: "" })
+  expect(bodies).toEqual([
+    { text: "Hi.", speaker: "Aiden" },
+    { text: "Hi.", speaker: "Aiden" },
+  ])
+})

@@ -9,7 +9,7 @@ import Recorder from "@/components/Recorder"
 import SpeakButton from "@/components/SpeakButton"
 import { VoiceBanner, useVoiceProbes } from "@/components/VoiceStatus"
 import WordText from "@/components/WordText"
-import { AudioQueue } from "@/lib/audio-queue"
+import { AudioQueue, EnqueueHooks } from "@/lib/audio-queue"
 import { Scenario, Session, Turn } from "@/lib/domain/types"
 import { hasCjk } from "@/lib/word-token"
 
@@ -17,6 +17,16 @@ type Bubble = { role: "user" | "ai" | "coach"; text: string }
 type Step = { name: "stt" | "chat" | "save"; retry: () => void }
 
 const stepLabel: Record<Step["name"], string> = { stt: "语音识别", chat: "对话", save: "轮次保存" }
+
+function trailingText(reply: string, sentences: string[]): string {
+  let i = 0
+  for (const s of sentences) {
+    while (i < reply.length && /\s/.test(reply[i])) i++
+    if (!reply.startsWith(s, i)) return ""
+    i += s.length
+  }
+  return reply.slice(i).trim()
+}
 
 export default function PracticePage({ params }: { params: Promise<{ id: string }> }) {
   const router = useRouter()
@@ -34,6 +44,101 @@ export default function PracticePage({ params }: { params: Promise<{ id: string 
   const [zhShown, setZhShown] = useState<string | null>(null)
   const [speakStatus, setSpeakStatus] = useState<{ key: string; phase: "synth" | "play"; since: number } | null>(null)
 
+  const alive = useRef(true)
+  const abortRef = useRef<AbortController | null>(null)
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pending = useRef<{ turnId?: string; audioUrl?: string; userText: string; sttProvider?: string; duration?: number } | null>(null)
+  const audioQueue = useRef<AudioQueue | null>(null)
+  const currentAudio = useRef<HTMLAudioElement | null>(null)
+  const [phase, setPhase] = useState<{ label: string; since: number } | null>(null)
+  const [, setTick] = useState(0)
+  const { sttLoading } = useVoiceProbes()
+  useEffect(() => {
+    if (!phase && !(speakStatus && speakStatus.phase === "synth")) return
+    const id = setInterval(() => setTick(t => t + 1), 500)
+    return () => clearInterval(id)
+  }, [phase, speakStatus])
+
+  useEffect(() => () => {
+    alive.current = false
+    if (hoverTimer.current) clearTimeout(hoverTimer.current)
+    abortRef.current?.abort()
+    stopSpeaking()
+  }, [])
+
+  function setTtsDownSafe(v: boolean) {
+    if (alive.current) setTtsDown(v)
+  }
+
+  function newAbort(): AbortController {
+    const ac = new AbortController()
+    abortRef.current = ac
+    return ac
+  }
+
+  function queue(): AudioQueue {
+    if (!audioQueue.current) {
+      audioQueue.current = new AudioQueue(async buf => {
+        await new Promise<void>(resolve => {
+          const url = URL.createObjectURL(new Blob([buf], { type: "audio/wav" }))
+          const a = new Audio(url)
+          currentAudio.current = a
+          let settled = false
+          let guard: ReturnType<typeof setTimeout> | null = null
+          const finish = () => {
+            if (settled) return
+            settled = true
+            if (guard) clearTimeout(guard)
+            if (currentAudio.current === a) currentAudio.current = null
+            URL.revokeObjectURL(url)
+            resolve()
+          }
+          guard = setTimeout(() => {
+            setTtsDownSafe(true)
+            finish()
+          }, 60000)
+          a.onended = () => {
+            setTtsDownSafe(false)
+            finish()
+          }
+          a.onerror = () => finish()
+          a.play().catch(() => {
+            setTtsDownSafe(true)
+            finish()
+          })
+        })
+      })
+    }
+    return audioQueue.current
+  }
+
+  function stopSpeaking() {
+    const a = currentAudio.current
+    if (a) {
+      a.pause()
+      if (a.src) URL.revokeObjectURL(a.src)
+      if (currentAudio.current === a) currentAudio.current = null
+    }
+    queue().stop()
+  }
+
+  function aiHooks(): EnqueueHooks {
+    return {
+      onSynthStart: () => {
+        if (!alive.current) return
+        setSpeakStatus(prev => (prev && prev.key === "ai" ? prev : { key: "ai", phase: "synth", since: Date.now() }))
+      },
+      onPlayStart: () => {
+        if (!alive.current) return
+        setSpeakStatus({ key: "ai", phase: "play", since: Date.now() })
+      },
+      onSettle: () => {
+        if (!alive.current) return
+        setSpeakStatus(prev => (prev && prev.key === "ai" ? null : prev))
+      },
+    }
+  }
+
   function speakNow(key: string, text: string) {
     setSpeakStatus({ key, phase: "synth", since: Date.now() })
     queue().enqueue(() => postTts(text), {
@@ -43,52 +148,14 @@ export default function PracticePage({ params }: { params: Promise<{ id: string 
     })
   }
 
+  function speakSentence(text: string) {
+    if (!alive.current) return
+    queue().enqueue(() => postTts(text), aiHooks())
+  }
+
   function speakStatusOf(key: string): { phase: "synth" | "play"; seconds: number } | null {
     if (!speakStatus || speakStatus.key !== key) return null
     return { phase: speakStatus.phase, seconds: Math.floor((Date.now() - speakStatus.since) / 1000) }
-  }
-  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useEffect(() => () => {
-    if (hoverTimer.current) clearTimeout(hoverTimer.current)
-  }, [])
-  const pending = useRef<{ turnId?: string; audioUrl?: string; userText: string; sttProvider?: string } | null>(null)
-  const audioQueue = useRef<AudioQueue | null>(null)
-  const [phase, setPhase] = useState<{ label: string; since: number } | null>(null)
-  const [, setTick] = useState(0)
-  const { sttLoading, ttsLoading } = useVoiceProbes()
-  useEffect(() => {
-    if (!phase && !(speakStatus && speakStatus.phase === "synth")) return
-    const id = setInterval(() => setTick(t => t + 1), 500)
-    return () => clearInterval(id)
-  }, [phase, speakStatus])
-  function queue(): AudioQueue {
-    if (!audioQueue.current) {
-      audioQueue.current = new AudioQueue(async buf => {
-        await new Promise<void>(resolve => {
-          const a = new Audio(URL.createObjectURL(new Blob([buf], { type: "audio/wav" })))
-          let guard: ReturnType<typeof setTimeout> | null = null
-          const settle = () => {
-            if (guard) clearTimeout(guard)
-            resolve()
-          }
-          guard = setTimeout(() => {
-            setTtsDown(true)
-            settle()
-          }, 60000)
-          a.onended = () => {
-            URL.revokeObjectURL(a.src)
-            setTtsDown(false)
-            settle()
-          }
-          a.onerror = () => settle()
-          a.play().catch(() => {
-            setTtsDown(true)
-            settle()
-          })
-        })
-      })
-    }
-    return audioQueue.current
   }
 
   async function postTts(text: string): Promise<ArrayBuffer | null> {
@@ -101,7 +168,7 @@ export default function PracticePage({ params }: { params: Promise<{ id: string 
       if (!r.ok) throw new Error()
       return await r.arrayBuffer()
     } catch {
-      setTtsDown(true)
+      setTtsDownSafe(true)
       return null
     }
   }
@@ -122,8 +189,10 @@ export default function PracticePage({ params }: { params: Promise<{ id: string 
       })
       if (!r.ok) throw new Error(`翻译失败 (${r.status})`)
       const j = await r.json()
+      if (!alive.current) return
       setZhMap(prev => ({ ...prev, [text]: j.translation }))
     } catch (e) {
+      if (!alive.current) return
       setZhMap(prev => ({ ...prev, [text]: (e as Error).message }))
     }
   }
@@ -132,9 +201,11 @@ export default function PracticePage({ params }: { params: Promise<{ id: string 
     (async () => {
       const { id } = await params
       const s: Session = await fetch(`/api/sessions/${id}`).then(r => r.json())
+      if (!alive.current) return
       setSession(s)
       setGoalProgress(s.goalProgress ?? [])
       const all: Scenario[] = await fetch("/api/scenarios").then(r => r.json())
+      if (!alive.current) return
       const found = all.find(x => x.id === s.scenarioId) ?? null
       setScenario(found)
       if (!found) setMissing(true)
@@ -142,27 +213,31 @@ export default function PracticePage({ params }: { params: Promise<{ id: string 
     })()
   }, [params])
 
-  async function runStt(blob: Blob) {
+  async function runStt(blob: Blob, durationMs?: number) {
     setBusy(true); setFailed(null)
     setPhase({ label: "语音识别", since: Date.now() })
+    const ac = newAbort()
     const form = new FormData()
     form.set("sessionId", session!.id)
     form.set("audio", blob, "turn.webm")
     let r: Response
     try {
-      r = await fetch("/api/stt", { method: "POST", body: form })
+      r = await fetch("/api/stt", { method: "POST", body: form, signal: ac.signal })
     } catch {
-      setPhase(null); setBusy(false); setFailed({ name: "stt", retry: () => runStt(blob) }); return
+      if (!alive.current) return
+      setPhase(null); setBusy(false); setFailed({ name: "stt", retry: () => runStt(blob, durationMs) }); return
     }
-    if (!r.ok) { setPhase(null); setBusy(false); setFailed({ name: "stt", retry: () => runStt(blob) }); return }
+    if (!r.ok) { setPhase(null); setBusy(false); setFailed({ name: "stt", retry: () => runStt(blob, durationMs) }); return }
     const data = await r.json()
-    pending.current = { turnId: data.turnId, audioUrl: data.audioUrl, userText: data.text, sttProvider: data.sttProvider }
+    if (!alive.current) return
+    setPhase(null)
+    pending.current = { turnId: data.turnId, audioUrl: data.audioUrl, userText: data.text, sttProvider: data.sttProvider, duration: durationMs }
     await runChatStream(data.text)
   }
 
   async function runChatStream(userText: string) {
     setBusy(true); setFailed(null)
-    setPhase({ label: "等待 AI 回复", since: Date.now() })
+    const ac = newAbort()
     const messages = bubbles
       .filter(b => b.role !== "coach")
       .map(b => ({ role: b.role === "user" ? "user" as const : "assistant" as const, content: b.text }))
@@ -174,11 +249,12 @@ export default function PracticePage({ params }: { params: Promise<{ id: string 
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sessionId: session!.id, scenarioId: session!.scenarioId, messages }),
+        signal: ac.signal,
       })
       if (!res.ok || !res.body) throw new Error(`stream ${res.status}`)
     } catch {
+      if (!alive.current) return
       setBubbles(b => b.slice(0, -2))
-      setPhase(null)
       setBusy(false)
       setFailed({ name: "chat", retry: () => runChatStream(userText) })
       return
@@ -187,9 +263,9 @@ export default function PracticePage({ params }: { params: Promise<{ id: string 
     const dec = new TextDecoder()
     let buf = ""
     let reply = ""
+    const sentences: string[] = []
     const goalsDone: number[] = []
     let errored = false
-    let firstDeltaAt = -1
     for (;;) {
       const { done, value } = await reader.read().catch(() => ({ done: true, value: undefined }))
       if (done) break
@@ -207,13 +283,12 @@ export default function PracticePage({ params }: { params: Promise<{ id: string 
         }
         if (ev.type === "delta" && ev.text) {
           const t = ev.text
+          if (!alive.current) return
           setBubbles(b => b.map((x, i) => (i === b.length - 1 && x.role === "ai" ? { ...x, text: x.text + t } : x)))
-          if (firstDeltaAt < 0) {
-            firstDeltaAt = 1
-            setPhase(null)
-          }
-        } else if (ev.type === "sentence") {
-          // v2 勘误 F3：前端不再按句合成，整段在 done 后合成
+        } else if (ev.type === "sentence" && ev.text) {
+          const s = ev.text
+          sentences.push(s)
+          speakSentence(s)
         } else if (ev.type === "done") {
           reply = ev.reply ?? ""
           goalsDone.push(...(ev.goalsDone ?? []))
@@ -222,9 +297,9 @@ export default function PracticePage({ params }: { params: Promise<{ id: string 
         }
       }
     }
+    if (!alive.current) return
     if (errored || !reply) {
       setBubbles(b => b.slice(0, -2))
-      setPhase(null)
       setBusy(false)
       setFailed({ name: "chat", retry: () => runChatStream(userText) })
       return
@@ -235,22 +310,21 @@ export default function PracticePage({ params }: { params: Promise<{ id: string 
       id: pending.current?.turnId ?? crypto.randomUUID(),
       userText, aiText: reply,
       audioUrl: pending.current?.audioUrl,
+      duration: pending.current?.duration,
       sttProvider: pending.current?.sttProvider ?? "keyboard",
       createdAt: new Date().toISOString(),
     }
     const ok = await persistTurn(turn, goalsDone)
-    if (!ok) return
+    if (!alive.current || !ok) return
     pending.current = null
     setBusy(false)
-    setPhase({ label: "语音合成", since: Date.now() })
-    queue().enqueue(() => postTts(reply).then(b => {
-      setPhase(null)
-      return b
-    }))
+    const rest = trailingText(reply, sentences)
+    if (rest) speakSentence(rest)
   }
 
   async function runChat(mode: "simplify" | "hint") {
     setBusy(true); setFailed(null)
+    const ac = newAbort()
     const messages = bubbles
       .filter(b => b.role !== "coach")
       .map(b => ({ role: b.role === "user" ? "user" as const : "assistant" as const, content: b.text }))
@@ -260,21 +334,27 @@ export default function PracticePage({ params }: { params: Promise<{ id: string 
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sessionId: session!.id, scenarioId: session!.scenarioId, messages, mode }),
+        signal: ac.signal,
       })
     } catch {
+      if (!alive.current) return
       setBusy(false); setFailed({ name: "chat", retry: () => runChat(mode) }); return
     }
     if (!r.ok) { setBusy(false); setFailed({ name: "chat", retry: () => runChat(mode) }); return }
     const { reply } = await r.json()
+    if (!alive.current) return
     setBubbles(b => [...b, { role: "coach", text: reply }])
     setBusy(false)
   }
 
   async function persistTurn(turn: Turn, goalsDone: number[]): Promise<boolean> {
+    const ac = newAbort()
     const ok = await fetch(`/api/sessions/${session!.id}/turns`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ turn, goalsDone }),
+      signal: ac.signal,
     }).then(r => r.ok, () => false)
+    if (!alive.current) return false
     if (!ok) {
       setBusy(false)
       setFailed({
@@ -283,7 +363,6 @@ export default function PracticePage({ params }: { params: Promise<{ id: string 
           if (await persistTurn(turn, goalsDone)) {
             pending.current = null
             setBusy(false)
-            queue().enqueue(() => postTts(turn.aiText))
           }
         },
       })
@@ -299,6 +378,7 @@ export default function PracticePage({ params }: { params: Promise<{ id: string 
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sessionId: session!.id }),
       })
+      if (!alive.current) return
       if (r.status === 422) {
         const { raw } = await r.json()
         sessionStorage.setItem(`report-raw-${session!.id}`, raw ?? "")
@@ -309,6 +389,7 @@ export default function PracticePage({ params }: { params: Promise<{ id: string 
       }
       router.push(`/report/${session!.id}`)
     } catch {
+      if (!alive.current) return
       setBusy(false)
       setFailed({ name: "chat", retry: endPractice })
     } finally {
@@ -351,14 +432,14 @@ export default function PracticePage({ params }: { params: Promise<{ id: string 
                   key={i}
                   role="listitem"
                   className={"goal-row" + (goalProgress.includes(i) ? " done" : "")}
-                  onMouseEnter={() => { hoverTimer.current = setTimeout(() => { setZhShown(g); ensureZh(g) }, 300) }}
+                  onMouseEnter={() => { if (hoverTimer.current) clearTimeout(hoverTimer.current); hoverTimer.current = setTimeout(() => { setZhShown(`goal-${i}`); ensureZh(g) }, 300) }}
                   onMouseLeave={() => { if (hoverTimer.current) { clearTimeout(hoverTimer.current); hoverTimer.current = null }; setZhShown(null) }}
-                  onClick={e => { if (!(e.target as HTMLElement).closest(".word-chip")) { setZhShown(prev => (prev === g ? null : g)); ensureZh(g) } }}
+                  onClick={e => { if (!(e.target as HTMLElement).closest(".word-chip")) { setZhShown(prev => (prev === `goal-${i}` ? null : `goal-${i}`)); ensureZh(g) } }}
                 >
                   <span className="goal-checkbox" aria-hidden="true">{goalProgress.includes(i) ? "✓" : ""}</span>
                   <div className="goal-main">
                     {i}. <WordText text={g} onWordClick={handleWordClick(g)} activeWord={dict?.word} />
-                    {zhShown === g && zhMap[g] && <div className="zh-line"><span className="zh-label">译文</span>{zhMap[g]}</div>}
+                    {zhShown === `goal-${i}` && zhMap[g] && <div className="zh-line"><span className="zh-label">译文</span>{zhMap[g]}</div>}
                   </div>
                   <SpeakButton onSpeak={() => speakNow(`goal-${i}`, g)} label={`朗读目标 ${i}`} status={speakStatusOf(`goal-${i}`)} />
                 </div>
@@ -368,6 +449,11 @@ export default function PracticePage({ params }: { params: Promise<{ id: string 
         </div>
         <div className="practice-right-col">
           {ttsDown && <span className="chip">语音服务离线（文字模式）</span>}
+          {speakStatus?.key === "ai" && (
+            <span className="chip">
+              {speakStatus.phase === "synth" ? `语音合成中 ${Math.floor((Date.now() - speakStatus.since) / 1000)}s` : "语音播放中"}
+            </span>
+          )}
           <div className="bubble-stream">
             {bubbles.map((b, i) => {
               const canTranslate = !hasCjk(b.text)
@@ -377,7 +463,7 @@ export default function PracticePage({ params }: { params: Promise<{ id: string 
                   key={i}
                   className={`bubble ${b.role === "user" ? "bubble-user" : b.role === "ai" ? "bubble-ai" : "bubble-coach"}`}
                   style={b.role === "ai" ? { border: "1px solid rgba(0, 0, 0, 0.06)" } : b.role === "coach" ? { background: "#FFF8E1", border: "1px solid #FFE082" } : undefined}
-                  onMouseEnter={canTranslate && !busy ? () => { hoverTimer.current = setTimeout(() => { setZhShown(b.text); ensureZh(b.text) }, 300) } : undefined}
+                  onMouseEnter={canTranslate && !busy ? () => { if (hoverTimer.current) clearTimeout(hoverTimer.current); hoverTimer.current = setTimeout(() => { setZhShown(`bubble-${i}`); ensureZh(b.text) }, 300) } : undefined}
                   onMouseLeave={canTranslate ? () => { if (hoverTimer.current) { clearTimeout(hoverTimer.current); hoverTimer.current = null }; setZhShown(null) } : undefined}
                 >
                   <WordText text={b.text} onWordClick={handleWordClick(b.text)} activeWord={dict?.word} />
@@ -388,14 +474,14 @@ export default function PracticePage({ params }: { params: Promise<{ id: string 
                         type="button"
                         className="icon-btn"
                         aria-label="显示中文翻译"
-                        aria-pressed={zhShown === b.text}
-                        onClick={() => { setZhShown(prev => (prev === b.text ? null : b.text)); ensureZh(b.text) }}
+                        aria-pressed={zhShown === `bubble-${i}`}
+                        onClick={() => { setZhShown(prev => (prev === `bubble-${i}` ? null : `bubble-${i}`)); ensureZh(b.text) }}
                       >
                         <Translate size={16} weight="regular" aria-hidden="true" />
                       </button>
                     )}
                   </div>
-                  {canTranslate && zhShown === b.text && zhMap[b.text] && (
+                  {canTranslate && zhShown === `bubble-${i}` && zhMap[b.text] && (
                     <div className="zh-line"><span className="zh-label">译文</span>{zhMap[b.text]}</div>
                   )}
                 </div>
@@ -411,7 +497,6 @@ export default function PracticePage({ params }: { params: Promise<{ id: string 
             <p className="phase-timer-bar" aria-live="polite">
               {phase.label}中… {((Date.now() - phase.since) / 1000).toFixed(0)}s
               {phase.label === "语音识别" && sttLoading ? "（模型预热中）" : null}
-              {phase.label === "语音合成" && ttsLoading ? "（模型预热中）" : null}
             </p>
           )}
           {busy && !phase && <p className="muted">处理中…</p>}

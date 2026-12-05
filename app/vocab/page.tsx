@@ -3,6 +3,7 @@
 import { Check, SpeakerHigh } from "@phosphor-icons/react"
 import { useEffect, useState } from "react"
 import { relativeTime } from "@/lib/format"
+import { useAudioPlayer } from "@/lib/use-audio-player"
 import { VocabStatus, VocabWord } from "@/lib/domain/types"
 
 const statusLabel: Record<VocabStatus, string> = { new: "未学", learning: "认识中", mastered: "已掌握", ignored: "已忽略" }
@@ -10,6 +11,7 @@ const statusOrder: VocabStatus[] = ["new", "learning", "mastered", "ignored"]
 
 export default function VocabPage() {
   const [words, setWords] = useState<VocabWord[]>([])
+  const { play: playWord } = useAudioPlayer()
 
   const load = () => fetch("/api/vocab").then(r => r.json()).then(setWords)
   useEffect(() => { load() }, [])
@@ -22,23 +24,6 @@ export default function VocabPage() {
   async function remove(id: string) {
     await fetch(`/api/vocab?id=${id}`, { method: "DELETE" })
     load()
-  }
-
-  async function speakWord(text: string) {
-    try {
-      const r = await fetch("/api/tts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
-      })
-      if (!r.ok) return
-      const buf = await r.arrayBuffer()
-      const a = new Audio(URL.createObjectURL(new Blob([buf], { type: "audio/wav" })))
-      a.onended = () => URL.revokeObjectURL(a.src)
-      a.onerror = () => URL.revokeObjectURL(a.src)
-      a.play().catch(() => {})
-    } catch {
-    }
   }
 
   const groups = statusOrder
@@ -63,23 +48,6 @@ export default function VocabPage() {
           <div className="ios-grouped-list">
             {g.items.map(w => (
               <div key={w.id} className="ios-grouped-row" style={{ alignItems: "flex-start", paddingTop: 14, paddingBottom: 14 }}>
-                <span
-                  aria-hidden="true"
-                  style={{
-                    width: 22,
-                    height: 22,
-                    borderRadius: "50%",
-                    border: `2px solid ${w.status === "mastered" ? "var(--badge-green)" : "rgba(0, 0, 0, 0.15)"}`,
-                    background: w.status === "mastered" ? "var(--badge-green)" : "transparent",
-                    color: "#ffffff",
-                    display: "grid",
-                    placeItems: "center",
-                    flexShrink: 0,
-                    marginTop: 2,
-                  }}
-                >
-                  {w.status === "mastered" && <Check size={12} weight="bold" />}
-                </span>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 15 }}>
                     <b style={{ fontWeight: 700 }}>{w.word}</b> <span className="muted">{w.translation}</span>
@@ -113,7 +81,7 @@ export default function VocabPage() {
                     {w.status === "mastered" && <Check size={11} weight="bold" />}
                   </button>
                   <span className={"vocab-status-pill " + w.status}>{statusLabel[w.status]}</span>
-                  <button type="button" className="icon-inline" aria-label={`发音：${w.word}`} onClick={() => speakWord(w.word)}>
+                  <button type="button" className="icon-inline" aria-label={`发音：${w.word}`} onClick={() => playWord(w.id, w.word)}>
                     <SpeakerHigh size={14} aria-hidden="true" />
                   </button>
                   <button
